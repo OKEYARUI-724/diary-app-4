@@ -3459,3 +3459,159 @@ def get_traffic_rail(refresh: bool = False):
             print(f'[TRAFFIC ODPT] {type(err).__name__}', flush=True)
             _traffic_cache.update(when=time.monotonic(), state='stale' if previous['updated_at'] else 'error')
         return {'state': _traffic_cache['state'], 'items': _traffic_cache['items'], 'updated_at': _traffic_cache['updated_at']}
+
+# TRAFFIC / BUS: Key-free, read-only OpenStreetMap stop and route discovery.
+# This is static, user-maintained map data, NOT live service status or a timetable.
+# Public Overpass is a shared resource: queries are small, cached, and globally limited.
+import math as _bus_math
+
+_BUS_RADIUS_METERS = 2200
+_BUS_TTL_SECONDS = 12 * 3600
+_BUS_MAX_DAILY_UPSTREAM_CALLS = 70
+_BUS_MIN_INTERVAL_SECONDS = 6
+_bus_cache_lock = threading.Lock()
+_bus_area_cache = {}
+_bus_upstream_usage = {'day': None, 'count': 0, 'last': 0.0}
+
+
+def _bus_tag(tags, *keys, max_len=110):
+    for key in keys:
+        val = tags.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip()[:max_len]
+    return ''
+
+
+def _bus_distance_m(lat, lon, center_lat, center_lon):
+    return _bus_math.hypot((lat - center_lat) * 111_200,
+                           (lon - center_lon) * 111_200 * _bus_math.cos(_bus_math.radians(center_lat)))
+
+
+def _bus_parse_overpass(data, center_lat, center_lon):
+    if not isinstance(data, dict) or not isinstance(data.get('elements'), list):
+        raise ValueError('Unexpected Overpass payload')
+    elements = data['elements']
+    stops, routes, seen_stops, seen_routes = [], [], set(), set()
+    for element in elements[:1300]:
+        if not isinstance(element, dict):
+            continue
+        tags = element.get('tags') or {}
+        if not isinstance(tags, dict):
+            continue
+        osm_type = element.get('type')
+        osm_id = element.get('id')
+        if osm_type not in {'node', 'way', 'relation'} or not isinstance(osm_id, int):
+            continue
+        identity = f'{osm_type}/{osm_id}'
+        if osm_type == 'relation' and tags.get('route') == 'bus':
+            if identity in seen_routes:
+                continue
+            seen_routes.add(identity)
+            name = _bus_tag(tags, 'name:ja', 'name', 'ref') or '名称未登録の路線'
+            routes.append({
+                'id': identity, 'name': name,
+                'ref': _bus_tag(tags, 'ref', max_len=55),
+                'operator': _bus_tag(tags, 'operator:ja', 'operator', 'network'),
+                'from': _bus_tag(tags, 'from'), 'to': _bus_tag(tags, 'to'),
+            })
+            continue
+        if not (tags.get('highway') == 'bus_stop' or
+                (tags.get('public_transport') == 'platform' and tags.get('bus') == 'yes')):
+            continue
+        if identity in seen_stops:
+            continue
+        point = element if osm_type == 'node' else element.get('center') or {}
+        try:
+            lat, lon = float(point.get('lat')), float(point.get('lon'))
+        except (ValueError, TypeError, AttributeError):
+            continue
+        if not (_bus_math.isfinite(lat) and _bus_math.isfinite(lon) and
+                -90 <= lat <= 90 and -180 <= lon <= 180):
+            continue
+        dist = _bus_distance_m(lat, lon, center_lat, center_lon)
+        if dist > _BUS_RADIUS_METERS + 100:
+            continue
+        seen_stops.add(identity)
+        stops.append({
+            'id': identity,
+            'name': _bus_tag(tags, 'name:ja', 'name', 'ref') or '名称未登録のバス停',
+            'operator': _bus_tag(tags, 'operator:ja', 'operator', 'network'),
+            'route_ref': _bus_tag(tags, 'route_ref', 'ref', max_len=100),
+            'wheelchair': _bus_tag(tags, 'wheelchair', max_len=12),
+            'lat': round(lat, 7), 'lon': round(lon, 7), 'distance_m': round(dist),
+        })
+    stops.sort(key=lambda s: (s['distance_m'], s['name']))
+    routes.sort(key=lambda r: (r['ref'] or r['name'], r['name']))
+    return {'stops': stops[:210], 'routes': routes[:95],
+            'partial': len(stops) > 210 or len(routes) > 95 or len(elements) >= 1300}
+
+
+def _bus_payload(state, record=None, note=''):
+    record = record or {}
+    return {
+        'state': state, 'stops': record.get('stops', []),
+        'routes': record.get('routes', []),
+        'partial': bool(record.get('partial', False)),
+        'center': record.get('center'),
+        'radius_m': _BUS_RADIUS_METERS,
+        'updated_at': record.get('updated_at'),
+        'note': note,
+        'source': 'OpenStreetMap / Overpass API',
+    }
+
+
+@app.get('/api/traffic/bus/nearby')
+def get_traffic_bus_nearby(latitude: float = Query(..., ge=24, le=46),
+                           longitude: float = Query(..., ge=122, le=154)):
+    # Scope to Japan and small bounded areas. No API keys or personal data are stored.
+    qlat, qlon = round(latitude, 2), round(longitude, 2)
+    key = (qlat, qlon)
+    now = time.monotonic()
+    with _bus_cache_lock:
+        cached = _bus_area_cache.get(key)
+        if cached and now - cached['when'] < _BUS_TTL_SECONDS:
+            return _bus_payload('ready', cached, 'キャッシュ済みの地図データ')
+        today = datetime.now(timezone.utc).date().isoformat()
+        if _bus_upstream_usage['day'] != today:
+            _bus_upstream_usage.update(day=today, count=0)
+        if (_bus_upstream_usage['count'] >= _BUS_MAX_DAILY_UPSTREAM_CALLS or
+                now - _bus_upstream_usage['last'] < _BUS_MIN_INTERVAL_SECONDS):
+            return _bus_payload('stale', cached, '更新制限中。保存済みの情報を表示しています。') if cached else _bus_payload(
+                'limited', note='公開データの利用制限中です。少し時間を置いて再検索してください。')
+        _bus_upstream_usage['count'] += 1
+        _bus_upstream_usage['last'] = now
+        # Only tagged bus stops/platforms and route=bus relations, never all OSM features.
+        q = (f'[out:json][timeout:20];('
+             f'node(around:{_BUS_RADIUS_METERS},{qlat:.2f},{qlon:.2f})["highway"="bus_stop"];'
+             f'node(around:{_BUS_RADIUS_METERS},{qlat:.2f},{qlon:.2f})["public_transport"="platform"]["bus"="yes"];'
+             f'way(around:{_BUS_RADIUS_METERS},{qlat:.2f},{qlon:.2f})["public_transport"="platform"]["bus"="yes"];'
+             f'relation(around:{_BUS_RADIUS_METERS},{qlat:.2f},{qlon:.2f})["route"="bus"];'
+             f');out center 1300;')
+        req = _traffic_urlreq.Request(
+            'https://overpass-api.de/api/interpreter',
+            data=_traffic_urlparse.urlencode({'data': q}).encode('utf-8'),
+            headers={'Accept': 'application/json',
+                     'Content-Type': 'application/x-www-form-urlencoded',
+                     'User-Agent': 'WITHLOG-Bus-Explorer/1.0 (non-commercial; OSM data viewer)'},
+            method='POST',
+        )
+        try:
+            with _traffic_urlreq.urlopen(req, timeout=24) as resp:
+                raw = resp.read(2_000_001)
+            if len(raw) > 2_000_000:
+                raise ValueError('Overpass payload too large')
+            parsed = _bus_parse_overpass(json.loads(raw), qlat, qlon)
+            record = {**parsed, 'center': {'lat': qlat, 'lon': qlon},
+                      'updated_at': datetime.now(timezone.utc).isoformat(),
+                      'when': time.monotonic()}
+            # In-memory per-process cache prevents repeat queries on shared instances.
+            if len(_bus_area_cache) >= 95:
+                oldest = min(_bus_area_cache, key=lambda k: _bus_area_cache[k]['when'])
+                del _bus_area_cache[oldest]
+            _bus_area_cache[key] = record
+            return _bus_payload('ready', record)
+        except (_TrafficHTTPError, _TrafficURLError, ValueError, TimeoutError,
+                OSError, json.JSONDecodeError) as error:
+            print(f'[TRAFFIC BUS OSM] {type(error).__name__}', flush=True)
+            return (_bus_payload('stale', cached, '公開データの取得に失敗したため前回分を表示しています。')
+                    if cached else _bus_payload('error', note='地図データを取得できませんでした。しばらくしてから再検索してください。'))

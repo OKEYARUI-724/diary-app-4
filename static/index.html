@@ -7161,17 +7161,17 @@ html body #appView #withlogFeedTabBar #tabMemoryMap:focus-visible {
       </div>
     </section>
 
-    <!-- TRAFFIC: ODPT train operating information; other modes are explicitly future stages -->
+    <!-- TRAFFIC: ODPT rail / key-free OSM bus / road placeholder -->
     <section id="trafficPage" class="hidden" aria-label="TRAFFIC 日本の交通情報" aria-hidden="true">
       <div class="traffic-hero">
         <div class="traffic-kicker">WITHLOG / LIVE MOBILITY</div>
         <h2>TRAFFIC<span>.</span></h2>
-        <p>日本の鉄道運行情報をまとめてチェック。道路・バスは今後対応予定です。</p>
+        <p>鉄道の運行情報と、バス停・路線の地図検索。データが利用可能な交通手段から順に対応します。</p>
         <div class="traffic-hero-bottom"><span id="trafficUpdated">情報を準備しています</span><button id="trafficRefresh" type="button">↻ 更新</button></div>
       </div>
       <div class="traffic-modes" role="group" aria-label="交通手段">
         <button type="button" class="traffic-mode" aria-pressed="true" data-mode="rail">鉄道</button>
-        <button type="button" class="traffic-mode" aria-pressed="false" data-mode="bus">バス <span>準備中</span></button>
+        <button type="button" class="traffic-mode" aria-pressed="false" data-mode="bus">バス <span>地図検索</span></button>
         <button type="button" class="traffic-mode" aria-pressed="false" data-mode="road">道路 <span>準備中</span></button>
       </div>
       <div id="trafficRailPanel">
@@ -7179,9 +7179,56 @@ html body #appView #withlogFeedTabBar #tabMemoryMap:focus-visible {
         <div id="trafficSummary" class="traffic-summary" aria-live="polite"></div>
         <div id="trafficItems" class="traffic-items" aria-live="polite"></div>
       </div>
+      <section id="trafficBusPanel" class="hidden" aria-label="バス停・路線の地図検索">
+        <div class="traffic-toolbar">
+          <div><h3>BUS EXPLORER <span class="traffic-bus-beta">地図データ</span></h3><p>OpenStreetMapに登録されたバス停・路線を地域から探す</p></div>
+          <span class="traffic-bus-caption">時刻表・運行状況・車両位置は未接続</span>
+        </div>
+        <div class="traffic-bus-tools">
+          <label class="traffic-bus-area-label" for="trafficBusArea">エリアを選択</label>
+          <select id="trafficBusArea" aria-label="地図のエリアを選択">
+            <option value="35.6812,139.7671">東京駅周辺</option>
+            <option value="35.6556,139.3389">八王子駅周辺</option>
+            <option value="43.0686,141.3507">札幌駅周辺</option>
+            <option value="42.7752,141.6923">新千歳空港周辺</option>
+            <option value="34.7025,135.4959">大阪駅周辺</option>
+            <option value="33.5903,130.4206">博多駅周辺</option>
+            <option value="custom" disabled>地図上で選択したエリア</option>
+          </select>
+          <button type="button" id="trafficBusLocate">現在地へ</button>
+          <button type="button" id="trafficBusLoad">このエリアを検索</button>
+        </div>
+        <p id="trafficBusStatus" role="status" aria-live="polite" class="traffic-bus-status">地図を開いて、エリアを検索してください。地図を動かして別の場所も探せます。</p>
+        <div class="traffic-bus-layout">
+          <div class="traffic-bus-map-wrap">
+            <div class="traffic-bus-map-top"><strong>BUS STOP MAP</strong><span>検索範囲 約2.2 km</span></div>
+            <div id="trafficBusMap" role="application" aria-label="バス停が表示される地図"></div>
+            <p class="traffic-bus-map-note">丸いピンを選ぶとバス停の詳細を表示。地図移動後は「このエリアを検索」を押してください。</p>
+          </div>
+          <div class="traffic-bus-results">
+            <div class="traffic-bus-result-heading"><strong>NEARBY TRANSIT</strong><span id="trafficBusCount">未検索</span></div>
+            <input type="search" id="trafficBusSearch" placeholder="このエリアのバス停・路線名で検索" aria-label="バス停名・路線名・事業者を検索" autocomplete="off">
+            <div class="traffic-bus-kind-switch" role="group" aria-label="検索する対象">
+              <button type="button" data-bus-kind="stop" aria-pressed="true">バス停</button>
+              <button type="button" data-bus-kind="route" aria-pressed="false">路線</button>
+            </div>
+            <div id="trafficBusList" class="traffic-bus-list" aria-live="polite"><p class="traffic-bus-list-note">検索すると、付近のバス停と登録済み路線が表示されます。</p></div>
+          </div>
+        </div>
+        <div id="trafficBusDetail" class="traffic-bus-detail" aria-live="polite">
+          <div class="traffic-bus-detail-empty">バス停または路線を選ぶと、ここに詳細を表示します。</div>
+        </div>
+        <p class="traffic-bus-disclaimer">バス停・路線はOpenStreetMapの編集型地図データです。網羅性や正確性は保証されません。運行中・平常運転を示すものではありません。利用前に各事業者の公式情報をご確認ください。</p>
+      </section>
       <div id="trafficComingSoon" class="traffic-coming hidden" aria-live="polite"></div>
-      <p class="traffic-attribution">情報提供：公共交通オープンデータセンター（ODPT）／各交通事業者。対象事業者・路線のみ表示します。利用前に公式情報も確認してください。</p>
-      <a class="traffic-source-link" href="https://developer.odpt.org/" target="_blank" rel="noopener noreferrer">データ提供元について ↗</a>
+      <div id="trafficRailAttribution">
+        <p class="traffic-attribution">情報提供：公共交通オープンデータセンター（ODPT）／各交通事業者。対象事業者・路線のみ表示します。利用前に公式情報も確認してください。</p>
+        <a class="traffic-source-link" href="https://developer.odpt.org/" target="_blank" rel="noopener noreferrer">鉄道情報のデータ提供元 ↗</a>
+      </div>
+      <div id="trafficBusAttribution" class="hidden">
+        <p class="traffic-attribution">バス停・路線の地図データ：© OpenStreetMap contributors（Overpass API）。時刻表・遅延・運休・リアルタイム車両位置は含まれません。</p>
+        <a class="traffic-source-link" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMapのデータとライセンス ↗</a>
+      </div>
     </section>
 
     <!-- MEMORY MAP: only already-visible posts with explicit valid locations appear -->
@@ -15238,7 +15285,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
 
 <style id="withlog-traffic-style">
 #appView.withlog-traffic-active > main,#appView.withlog-traffic-active > #storiesSection{display:none!important}
-#trafficPage{padding:8px 0 110px;min-width:0;color:var(--wl-ink)}
+#trafficPage{padding:8px 0 110px;min-width:0;max-width:100%!important;box-sizing:border-box!important;color:var(--wl-ink)}
 #trafficPage.hidden,#trafficPage .hidden{display:none!important}
 #appView #withlogFeedTabBar #tabTraffic{display:flex;align-items:center;justify-content:flex-start;gap:11px;white-space:nowrap;min-height:46px;padding:12px 14px!important;color:var(--wl-muted)!important;background:transparent!important;border:1px solid transparent!important;border-radius:16px!important;font-size:12px!important;font-weight:800!important}
 #appView #withlogFeedTabBar #tabTraffic svg{width:18px;height:18px;flex:none}
@@ -15276,34 +15323,451 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
 #trafficPage .traffic-source-link{display:inline-block;font-size:11px;color:var(--wl-accent);margin-top:8px;text-decoration:underline;text-underline-offset:3px}
 @media(max-width:800px){#trafficPage .traffic-items{grid-template-columns:1fr}}
 @media(max-width:640px){#appView #withlogFeedTabBar #tabTraffic{min-height:38px!important;padding:9px 12px!important;border-radius:999px!important;font-size:10px!important}#appView #withlogFeedTabBar #tabTraffic svg{width:15px;height:15px}#trafficPage{padding:8px 10px calc(105px + env(safe-area-inset-bottom))}#trafficPage .traffic-toolbar{align-items:stretch}#trafficPage #trafficSearch{max-width:none}#trafficPage .traffic-hero{border-radius:24px}}
+/* TRAFFIC is a full Explore page, not a sidebar grid cell. */
+@media(min-width:900px){#appView.withlog-traffic-active > #trafficPage{grid-column:2!important;grid-row:2/span 2!important;width:100%;min-width:0}}
+@media(min-width:1280px){#appView.withlog-traffic-active > #trafficPage{grid-column:2/4!important}#appView.withlog-traffic-active > #withlogDesktopRail{display:none!important}}
+@media(min-width:641px) and (max-width:899px){#appView.withlog-traffic-active > #trafficPage{width:100%!important}}
+@media(max-width:640px){#appView.withlog-traffic-active > #trafficPage{width:100%!important}}
+
+/* TRAFFIC / BUS: keyless OpenStreetMap stop and route discovery. */
+#trafficPage .traffic-bus-beta{display:inline-block;vertical-align:middle;margin-left:6px;font-size:10px;font-weight:800;padding:5px 10px;border-radius:999px;background:rgba(232,133,62,.16);color:var(--wl-accent)}
+#trafficPage .traffic-bus-caption{font-size:10px;color:var(--wl-muted)}
+#trafficPage .traffic-bus-tools{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin-bottom:13px}
+#trafficPage .traffic-bus-area-label{font-size:11px;font-weight:850;color:var(--wl-muted)}
+#trafficPage #trafficBusArea{min-width:178px;max-width:100%;padding:11px 13px!important;color:var(--wl-ink)!important;border:1px solid var(--wl-border)!important;background:var(--wl-chip)!important;border-radius:13px!important;font-size:12px!important}
+#trafficPage #trafficBusLocate,#trafficPage #trafficBusLoad{padding:11px 14px!important;border-radius:13px!important;font-size:11px!important;font-weight:850;border:1px solid var(--wl-border)!important;background:var(--wl-chip)!important;color:var(--wl-ink)!important}
+#trafficPage #trafficBusLoad{background:#df7d3d!important;border-color:#df7d3d!important;color:#fff!important}
+#trafficPage #trafficBusLoad:disabled,#trafficPage #trafficBusLocate:disabled{opacity:.6;cursor:wait}
+#trafficPage .traffic-bus-status{font-size:11px;line-height:1.8;color:var(--wl-muted);margin:6px 0 15px;min-height:20px}
+#trafficPage .traffic-bus-layout{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(280px,.85fr);gap:15px;align-items:stretch}
+#trafficPage .traffic-bus-map-wrap,#trafficPage .traffic-bus-results,#trafficPage .traffic-bus-detail{min-width:0;border:1px solid var(--wl-border)!important;border-radius:23px!important;background:var(--wl-surface)!important;overflow:hidden}
+#trafficPage .traffic-bus-map-top,#trafficPage .traffic-bus-result-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:15px 17px;background:var(--wl-chip)!important;color:var(--wl-ink)}
+#trafficPage .traffic-bus-map-top strong,#trafficPage .traffic-bus-result-heading strong{font-size:11px;font-weight:900;letter-spacing:.11em}
+#trafficPage .traffic-bus-map-top span,#trafficPage #trafficBusCount{font-size:10px;color:var(--wl-muted)}
+#trafficPage #trafficBusMap{width:100%;height:440px;background:#e8e3dd;z-index:0}
+#trafficPage .traffic-bus-map-note{font-size:10px;line-height:1.7;padding:11px 16px;color:var(--wl-muted)}
+#trafficPage .traffic-bus-results{display:flex;flex-direction:column;min-height:440px}
+#trafficPage #trafficBusSearch{margin:14px 14px 9px;width:calc(100% - 28px);padding:11px 13px!important;border-radius:13px!important;background:var(--wl-chip)!important;color:var(--wl-ink)!important;border:1px solid var(--wl-border)!important;font-size:12px!important}
+#trafficPage .traffic-bus-kind-switch{display:flex;gap:7px;padding:0 14px 12px}
+#trafficPage .traffic-bus-kind-switch button{flex:1;min-height:36px;background:var(--wl-chip)!important;color:var(--wl-muted)!important;border:1px solid var(--wl-border)!important;border-radius:12px!important;font-size:11px;font-weight:850}
+#trafficPage .traffic-bus-kind-switch button[aria-pressed="true"]{background:rgba(224,119,56,.16)!important;border-color:rgba(224,119,56,.65)!important;color:var(--wl-ink)!important}
+#trafficPage .traffic-bus-list{flex:1;max-height:390px;overflow-y:auto;overscroll-behavior:contain;padding:0 13px 14px;display:grid;align-content:start;gap:8px}
+#trafficPage .traffic-bus-list-note{font-size:11px;line-height:1.8;color:var(--wl-muted);padding:14px 6px}
+#trafficPage .traffic-bus-list-item{width:100%;text-align:left;padding:12px 13px!important;border-radius:14px!important;border:1px solid var(--wl-border)!important;background:var(--wl-chip)!important;color:var(--wl-ink)!important;display:grid;gap:6px;cursor:pointer}
+#trafficPage .traffic-bus-list-item.is-selected{background:rgba(224,119,56,.13)!important;border-color:#dc8046!important}
+#trafficPage .traffic-bus-list-item strong{font-size:12px;font-weight:900;line-height:1.5;overflow-wrap:anywhere}
+#trafficPage .traffic-bus-list-item small{font-size:10px;line-height:1.5;color:var(--wl-muted);overflow-wrap:anywhere}
+#trafficPage .traffic-bus-list-item:focus-visible{outline:2px solid #ee9359!important;outline-offset:2px}
+#trafficPage .traffic-bus-detail{margin-top:15px;padding:18px 20px}
+#trafficPage .traffic-bus-detail-empty{font-size:11px;line-height:1.8;color:var(--wl-muted)}
+#trafficPage .traffic-bus-detail-head{display:flex;gap:14px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
+#trafficPage .traffic-bus-detail-kicker{color:var(--wl-accent);font-size:10px;font-weight:900;letter-spacing:.13em}
+#trafficPage .traffic-bus-detail h4{font-size:17px;font-weight:900;margin:6px 0}
+#trafficPage .traffic-bus-detail-meta{font-size:11px;color:var(--wl-muted);line-height:1.8}
+#trafficPage .traffic-bus-detail-link{display:inline-flex;align-items:center;padding:10px 13px;border-radius:12px;border:1px solid var(--wl-border);background:var(--wl-chip);color:var(--wl-ink);font-size:11px;font-weight:800;text-decoration:none}
+#trafficPage .traffic-bus-info-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:17px}
+#trafficPage .traffic-bus-info-box{padding:14px;border-radius:14px;border:1px solid var(--wl-border);background:var(--wl-chip)}
+#trafficPage .traffic-bus-info-box strong{display:block;color:var(--wl-ink);font-size:11px;font-weight:900}
+#trafficPage .traffic-bus-info-box p{margin-top:6px;font-size:10px;line-height:1.75;color:var(--wl-muted)}
+#trafficPage .traffic-bus-disclaimer{font-size:10px;line-height:1.85;color:var(--wl-muted);margin:15px 2px 0}
+#trafficPage .traffic-bus-pin{background:#df793a;border:2px solid white;border-radius:50%;box-shadow:none!important}
+#trafficPage .traffic-bus-pin.is-selected{background:#34312f;border-color:#f5a56e}
+#trafficPage .leaflet-popup-content-wrapper{border-radius:13px!important;background:var(--wl-surface)!important;color:var(--wl-ink)!important}
+#trafficPage .leaflet-popup-content{font-size:12px;font-weight:800}
+@media(max-width:940px){#trafficPage .traffic-bus-layout{grid-template-columns:1fr}#trafficPage .traffic-bus-results{min-height:0}#trafficPage .traffic-bus-list{max-height:320px}#trafficPage #trafficBusMap{height:380px}}
+@media(max-width:640px){#trafficPage .traffic-bus-tools{display:grid;grid-template-columns:1fr 1fr}#trafficPage .traffic-bus-area-label{grid-column:1/-1}#trafficPage #trafficBusArea{grid-column:1/-1;width:100%}#trafficPage .traffic-bus-info-grid{grid-template-columns:1fr}#trafficPage #trafficBusMap{height:330px}#trafficPage .traffic-bus-detail{padding:15px}#trafficPage .traffic-bus-toolbar{align-items:stretch}}
 </style>
 
 <script id="withlog-traffic-script">
 (() => {
   'use strict';
-  const app=document.getElementById('appView'), page=document.getElementById('trafficPage'), tab=document.getElementById('tabTraffic');
-  if(!app||!page||!tab)return;
-  const $=id=>document.getElementById(id);
-  let cache=[],lastState='unconfigured',lastUpdated=null,loading=false,opened=false,refreshTimer=null,mode='rail';
-  const node=(tag,cls,value)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(value!==undefined)el.textContent=value;return el};
-  const isOpen=()=>app.classList.contains('withlog-traffic-active')&&!page.classList.contains('hidden');
-  const fmtTime=x=>{if(!x)return '時刻不明';const d=new Date(x);return Number.isNaN(+d)?'時刻不明':d.toLocaleString('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})};
-  const shortName=value=>String(value||'').replace(/^odpt\.(Railway|Operator):/,'').replace(/^odpt:(Railway|Operator):/,'').replace(/^.*?:/,'').replace(/\./g,' / ');
-  function empty(title,body){const el=node('div','traffic-empty');el.append(node('strong','',title));el.append(node('p','',body));return el}
-  function render(){const host=$('trafficItems');host.replaceChildren();const term=$('trafficSearch').value.trim().toLocaleLowerCase();if(lastState==='unconfigured'){host.append(empty('交通情報の接続準備中','ODPTのAPIキーがまだ設定されていません。設定後、対応事業者の運行情報を表示します。'));$('trafficSummary').textContent='データ未接続';return}
-    if(lastState==='error'&&!cache.length){host.append(empty('交通情報を取得できませんでした','一時的にデータを取得できません。時間をおいて更新してください。'));$('trafficSummary').textContent='現在の情報は取得できていません';return}
-    const matches=cache.filter(it=>[it.railway,it.operator,it.text].some(x=>String(x||'').toLocaleLowerCase().includes(term)));
-    $('trafficSummary').textContent=`${matches.length}件の運行情報${lastState==='stale'?'（前回取得した情報）':''} ／ 更新 ${fmtTime(lastUpdated)}`;
-    if(!matches.length){host.append(empty(term?'検索結果はありません':'公開中のデータがありません',term?'別の事業者名・路線名で検索してください。':'対応路線に情報がない場合があります。情報がないことは平常運転を意味しません。'));return}
-    for(const item of matches){const card=node('article','traffic-card');const top=node('div','traffic-card-top');const left=node('div','');left.append(node('h4','',shortName(item.railway)||'路線名未登録'));left.append(node('div','traffic-company',shortName(item.operator)||'事業者名未登録'));const status=node('span','traffic-status'+(item.warning?' warn':''),item.warning?'運行情報あり':'情報を確認');top.append(left,status);card.append(top,node('p','',item.text||'詳細は公式の案内をご確認ください。'),node('time','',`発表 ${fmtTime(item.date)}`));host.append(card)}
+  const app = document.getElementById('appView');
+  const page = document.getElementById('trafficPage');
+  const tab = document.getElementById('tabTraffic');
+  if (!app || !page || !tab) return;
+  const $ = id => document.getElementById(id);
+  const node = (tag, cls = '', value) => {
+    const el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (value !== undefined) el.textContent = String(value);
+    return el;
+  };
+  const isOpen = () => app.classList.contains('withlog-traffic-active') && !page.classList.contains('hidden');
+  const fmtTime = x => {
+    if (!x) return '時刻不明';
+    const d = new Date(x);
+    return Number.isNaN(+d) ? '時刻不明' : d.toLocaleString('ja-JP', {
+      timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'
+    });
+  };
+  const shortName = value => String(value || '').replace(/^odpt\.(Railway|Operator):/, '')
+    .replace(/^odpt:(Railway|Operator):/, '').replace(/^.*?:/, '').replace(/\./g, ' / ');
+  const empty = (title, body) => {
+    const root = node('div', 'traffic-empty');
+    root.append(node('strong', '', title), node('p', '', body));
+    return root;
+  };
+  let mode = 'rail', refreshTimer = null;
+  let railCache = [], railState = 'unconfigured', railUpdated = null, railLoading = false;
+
+  function renderRail() {
+    const host = $('trafficItems');
+    host.replaceChildren();
+    const term = $('trafficSearch').value.trim().toLocaleLowerCase();
+    if (railState === 'unconfigured') {
+      host.append(empty('交通情報の接続準備中', 'ODPTのAPIキーがまだ設定されていません。承認・設定後、対応事業者の運行情報を表示します。'));
+      $('trafficSummary').textContent = 'データ未接続';
+      return;
+    }
+    if (railState === 'error' && !railCache.length) {
+      host.append(empty('交通情報を取得できませんでした', '一時的にデータを取得できません。時間をおいて更新してください。'));
+      $('trafficSummary').textContent = '現在の情報は取得できていません';
+      return;
+    }
+    const matches = railCache.filter(it => [it.railway, it.operator, it.text].some(
+      value => String(value || '').toLocaleLowerCase().includes(term)));
+    $('trafficSummary').textContent = `${matches.length}件の運行情報${railState === 'stale' ? '（前回取得した情報）' : ''} ／ 更新 ${fmtTime(railUpdated)}`;
+    if (!matches.length) {
+      host.append(empty(term ? '検索結果はありません' : '公開中のデータがありません',
+        term ? '別の事業者名・路線名で検索してください。' : '対応路線に情報がない場合があります。情報がないことは平常運転を意味しません。'));
+      return;
+    }
+    for (const item of matches) {
+      const card = node('article', 'traffic-card');
+      const top = node('div', 'traffic-card-top');
+      const left = node('div');
+      left.append(node('h4', '', shortName(item.railway) || '路線名未登録'),
+        node('div', 'traffic-company', shortName(item.operator) || '事業者名未登録'));
+      const status = node('span', 'traffic-status' + (item.warning ? ' warn' : ''),
+        item.warning ? '運行情報あり' : '情報を確認');
+      top.append(left, status);
+      card.append(top, node('p', '', item.text || '詳細は公式の案内をご確認ください。'),
+        node('time', '', `発表 ${fmtTime(item.date)}`));
+      host.append(card);
+    }
   }
-  async function fetchData(force=false){if(loading||mode!=='rail')return;loading=true;const btn=$('trafficRefresh');btn.disabled=true;$('trafficUpdated').textContent='情報を取得しています…';try{const res=await fetch('/api/traffic/rail'+(force?'?refresh=1':''),{cache:'no-store'});if(!res.ok)throw Error('upstream');const data=await res.json();lastState=data.state||'error';cache=Array.isArray(data.items)?data.items:[];lastUpdated=data.updated_at||null;$('trafficUpdated').textContent=lastState==='ready'?'最終取得 '+fmtTime(lastUpdated):lastState==='stale'?'前回の取得情報を表示中':'情報を取得できませんでした';render()}catch{lastState=cache.length?'stale':'error';$('trafficUpdated').textContent='通信状況を確認してください';render()}finally{loading=false;btn.disabled=false}}
-  function selectMode(next){mode=next;for(const b of page.querySelectorAll('.traffic-mode'))b.setAttribute('aria-pressed',String(b.dataset.mode===mode));$('trafficRailPanel').classList.toggle('hidden',mode!=='rail');$('trafficComingSoon').classList.toggle('hidden',mode==='rail');if(mode==='rail'){if(!lastUpdated)void fetchData();return}const msg=mode==='bus'?'バスの現在位置・遅延情報は、対応事業者のデータ接続後に表示します。':'道路の渋滞・交通規制は、利用可能な道路交通データを接続後に表示します。';$('trafficComingSoon').textContent=msg}
-  function close(){if(!isOpen())return;app.classList.remove('withlog-traffic-active');page.classList.add('hidden');page.setAttribute('aria-hidden','true');tab.removeAttribute('aria-current');if(refreshTimer){clearInterval(refreshTimer);refreshTimer=null}}
-  window.closeTrafficPage=close;
-  window.openTrafficPage=()=>{if(app.classList.contains('hidden'))return;if(isOpen())return;for(const fn of ['closeTripPage','closeMemoryMap','closeIssTracker','closeWeatherPage','closeFlightTracker','closeNewsPage','closeTrendsPage','closeMusicTrendsPage'])window[fn]?.();page.classList.remove('hidden');page.setAttribute('aria-hidden','false');app.classList.add('withlog-traffic-active');tab.setAttribute('aria-current','page');$('tabAll').classList.remove('border-b-2');$('tabFollowing').classList.remove('border-b-2');selectMode('rail');refreshTimer=setInterval(()=>{if(isOpen()&&mode==='rail')void fetchData()},120000)};
-  for(const name of ['switchFeedTab','openTripPage','openMemoryMap','openIssTracker','openWeatherPage','openFlightTracker','openNewsPage','openTrendsPage','openMusicTrendsPage']){const original=window[name];if(typeof original!=='function')continue;window[name]=function(...args){close();return original.apply(this,args)}}
-  $('trafficRefresh').addEventListener('click',()=>void fetchData(true));$('trafficSearch').addEventListener('input',render);for(const b of page.querySelectorAll('.traffic-mode'))b.addEventListener('click',()=>selectMode(b.dataset.mode));
+  async function fetchRail(force = false) {
+    if (railLoading || mode !== 'rail') return;
+    railLoading = true;
+    $('trafficRefresh').disabled = true;
+    $('trafficUpdated').textContent = '情報を取得しています…';
+    try {
+      const response = await fetch('/api/traffic/rail' + (force ? '?refresh=1' : ''), {cache: 'no-store'});
+      if (!response.ok) throw new Error('upstream');
+      const data = await response.json();
+      railState = data.state || 'error';
+      railCache = Array.isArray(data.items) ? data.items : [];
+      railUpdated = data.updated_at || null;
+      if (mode === 'rail') $('trafficUpdated').textContent =
+        railState === 'ready' ? '最終取得 ' + fmtTime(railUpdated) :
+        railState === 'stale' ? '前回の取得情報を表示中' : '鉄道情報は未接続です';
+      renderRail();
+    } catch (_) {
+      railState = railCache.length ? 'stale' : 'error';
+      if (mode === 'rail') $('trafficUpdated').textContent = '通信状況を確認してください';
+      renderRail();
+    } finally {
+      railLoading = false;
+      $('trafficRefresh').disabled = false;
+    }
+  }
+
+  // The BUS panel is intentionally read-only. No claimed live bus positions or timetables.
+  let busMap = null, busMarkers = null, busSearchCircle = null;
+  let busStops = [], busRoutes = [], busState = 'idle', busUpdated = null;
+  let busLoading = false, busLoaded = false, busPartial = false, busKind = 'stop', busSearchedCenter = null;
+  let busSelectedId = null, busRequestId = 0, busController = null;
+  const busMarkerById = new Map();
+  const DEFAULT_BUS_CENTER = [35.6812, 139.7671];
+  const busNorm = value => String(value || '').toLocaleLowerCase();
+  const busMsg = message => { $('trafficBusStatus').textContent = message; };
+  const busStopLabel = item => item.operator ? `${item.operator} ／ ${item.route_ref || '系統未登録'}` : (item.route_ref || '事業者・系統未登録');
+
+  function ensureBusMap() {
+    if (busMap) return true;
+    if (typeof L === 'undefined') {
+      busMsg('地図ライブラリを読み込めませんでした。ネットワーク接続をご確認ください。');
+      return false;
+    }
+    busMap = L.map('trafficBusMap', {zoomControl: true, scrollWheelZoom: false}).setView(DEFAULT_BUS_CENTER, 13);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '© OpenStreetMap contributors', maxZoom: 18
+    }).addTo(busMap);
+    busMarkers = L.featureGroup().addTo(busMap);
+    busMap.on('moveend', () => {
+      if (busLoaded && busSearchedCenter && busMap.distance(busMap.getCenter(), busSearchedCenter) > 2400)
+        busMsg('地図が検索範囲の外に移動しました。このエリアを検索して情報を更新してください。');
+    });
+    return true;
+  }
+  function drawBusMap() {
+    if (!busMap || !busMarkers || typeof L === 'undefined') return;
+    busMarkers.clearLayers();
+    busMarkerById.clear();
+    if (busSearchCircle) { busMap.removeLayer(busSearchCircle); busSearchCircle = null; }
+    for (const stop of busStops) {
+      const circle = L.circleMarker([stop.lat, stop.lon], {
+        radius: 7, weight: 2, color: '#fff', fillColor: '#e17d3b', fillOpacity: .95
+      });
+      const popup = node('div', '', stop.name);
+      circle.bindPopup(popup);
+      circle.on('click', () => showBusStop(stop, false));
+      circle.addTo(busMarkers);
+      busMarkerById.set(stop.id, circle);
+    }
+    if (busLoaded) {
+      const c = busSearchedCenter || busMap.getCenter();
+      busSearchCircle = L.circle(c, {radius: 2200, color: '#dd844a', weight: 1,
+        opacity: .55, fillOpacity: .035, interactive: false}).addTo(busMap);
+    }
+    highlightBusMarker();
+  }
+  function highlightBusMarker() {
+    for (const [id, marker] of busMarkerById) marker.setStyle({
+      radius: id === busSelectedId ? 10 : 7,
+      color: id === busSelectedId ? '#ffc08e' : '#fff',
+      fillColor: id === busSelectedId ? '#33302f' : '#e17d3b',
+    });
+  }
+  function busInfoBox(title, description) {
+    const box = node('div', 'traffic-bus-info-box');
+    box.append(node('strong', '', title), node('p', '', description));
+    return box;
+  }
+  function showBusDetail(item, type = 'stop') {
+    const host = $('trafficBusDetail');
+    host.replaceChildren();
+    const head = node('div', 'traffic-bus-detail-head');
+    const copy = node('div');
+    copy.append(node('span', 'traffic-bus-detail-kicker', type === 'stop' ? 'BUS STOP / DETAILS' : 'BUS ROUTE / DETAILS'),
+      node('h4', '', item.name || '名称未登録'));
+    if (type === 'stop') {
+      copy.append(node('p', 'traffic-bus-detail-meta', busStopLabel(item)),
+        node('p', 'traffic-bus-detail-meta', `地点 ${item.lat.toFixed(5)}, ${item.lon.toFixed(5)} ／ 中心から約 ${item.distance_m} m`));
+      const anchor = node('a', 'traffic-bus-detail-link', '地図アプリで開く ↗');
+      anchor.href = 'https://www.google.com/maps/search/?api=1&query=' +
+        encodeURIComponent(`${item.lat},${item.lon}`);
+      anchor.target = '_blank';
+      anchor.rel = 'noopener noreferrer';
+      head.append(copy, anchor);
+    } else {
+      copy.append(node('p', 'traffic-bus-detail-meta',
+        [item.ref ? `系統 ${item.ref}` : '', item.operator || '事業者未登録'].filter(Boolean).join(' ／ ')));
+      if (item.from || item.to) copy.append(node('p', 'traffic-bus-detail-meta',
+        `${item.from || '起点未登録'} → ${item.to || '終点未登録'}`));
+      const anchor = node('a', 'traffic-bus-detail-link', 'OSMの路線情報 ↗');
+      const identifier = String(item.id || '');
+      if (/^relation\/\d+$/.test(identifier)) {
+        anchor.href = `https://www.openstreetmap.org/${identifier}`;
+        anchor.target = '_blank';
+        anchor.rel = 'noopener noreferrer';
+        head.append(copy, anchor);
+      } else head.append(copy);
+    }
+    const cells = node('div', 'traffic-bus-info-grid');
+    cells.append(
+      busInfoBox('時刻表', '未接続です。停留所・事業者の公式時刻表をご確認ください。'),
+      busInfoBox('運行情報', '遅延・運休などの実データは未接続です。'),
+      busInfoBox('バスの現在位置', '車両位置のリアルタイムデータは未接続です。')
+    );
+    host.append(head, cells);
+  }
+  function showBusStop(item, zoom = true) {
+    busSelectedId = item.id;
+    showBusDetail(item, 'stop');
+    highlightBusMarker();
+    renderBusList();
+    if (busMap) {
+      if (zoom) busMap.flyTo([item.lat, item.lon], Math.max(busMap.getZoom(), 15), {duration: .5});
+      busMarkerById.get(item.id)?.openPopup();
+    }
+  }
+  function showBusRoute(item) {
+    busSelectedId = item.id;
+    showBusDetail(item, 'route');
+    highlightBusMarker();
+    renderBusList();
+  }
+  function renderBusList() {
+    const host = $('trafficBusList');
+    host.replaceChildren();
+    const term = busNorm($('trafficBusSearch').value.trim());
+    const candidates = busKind === 'stop' ? busStops : busRoutes;
+    const matching = candidates.filter(item => [item.name, item.operator, item.ref,
+      item.route_ref, item.from, item.to].some(value => busNorm(value).includes(term)));
+    $('trafficBusCount').textContent = `${matching.length} 件${busPartial ? '（一部）' : ''}`;
+    if (!busLoaded && !candidates.length) {
+      host.append(node('p', 'traffic-bus-list-note',
+        busState === 'error' ? '外部データを取得できませんでした。もう一度検索してください。' :
+        busState === 'limited' ? 'アクセスが集中しています。少し時間をおいて再検索してください。' :
+        'エリアを指定して検索すると一覧を表示します。'));
+      return;
+    }
+    if (!matching.length) {
+      host.append(node('p', 'traffic-bus-list-note',
+        term ? '一致する項目はありません。検索語を変えるか、地図のエリアを移動してください。' :
+        busKind === 'stop' ? 'この範囲に登録されたバス停が見つかりませんでした。' :
+        'この範囲の路線データは未登録の可能性があります。実際に路線が存在しないことを意味しません。'));
+      return;
+    }
+    for (const item of matching) {
+      const btn = node('button', 'traffic-bus-list-item' + (busSelectedId === item.id ? ' is-selected' : ''));
+      btn.type = 'button';
+      btn.append(node('strong', '', item.name),
+        node('small', '', busKind === 'stop' ? busStopLabel(item) + ` ／ 約${item.distance_m}m` :
+          [item.ref ? `系統 ${item.ref}` : '', item.operator,
+            item.from && item.to ? `${item.from} → ${item.to}` : ''].filter(Boolean).join(' ／ ') || '路線情報'));
+      btn.addEventListener('click', () => busKind === 'stop' ? showBusStop(item) : showBusRoute(item));
+      host.append(btn);
+    }
+  }
+  async function loadBus() {
+    if (busLoading || mode !== 'bus' || !isOpen() || !ensureBusMap()) return;
+    const center = busMap.getCenter();
+    if (center.lat < 24 || center.lat > 46 || center.lng < 122 || center.lng > 154) {
+      busMsg('現在の検索対象は日本国内です。日本のエリアに移動してください。');
+      return;
+    }
+    busLoading = true;
+    const seq = ++busRequestId;
+    busController?.abort();
+    busController = new AbortController();
+    $('trafficBusLoad').disabled = true;
+    $('trafficBusLocate').disabled = true;
+    busMsg('OpenStreetMapからバス停・路線の登録情報を取得しています…');
+    $('trafficUpdated').textContent = 'バスの地図データを取得中…';
+    try {
+      // Only send approximate coordinates; precise GPS is not needed for an area search.
+      const approxLat = Math.round(center.lat * 100) / 100;
+      const approxLon = Math.round(center.lng * 100) / 100;
+      const url = '/api/traffic/bus/nearby?latitude=' + encodeURIComponent(approxLat) +
+        '&longitude=' + encodeURIComponent(approxLon);
+      const response = await fetch(url, {signal: busController.signal, cache: 'no-store'});
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const result = await response.json();
+      if (seq !== busRequestId) return;
+      busState = result.state || 'error';
+      busStops = Array.isArray(result.stops) ? result.stops : [];
+      busRoutes = Array.isArray(result.routes) ? result.routes : [];
+      busUpdated = result.updated_at || null;
+      busSearchedCenter = result.center && Number.isFinite(result.center.lat) && Number.isFinite(result.center.lon)
+        ? [result.center.lat, result.center.lon] : [center.lat, center.lng];
+      busPartial = Boolean(result.partial);
+      busLoaded = busState === 'ready' || (busState === 'stale' && !!busUpdated);
+      busSelectedId = null;
+      $('trafficBusDetail').replaceChildren(node('div', 'traffic-bus-detail-empty',
+        'バス停または路線を選ぶと、ここに詳細を表示します。'));
+      drawBusMap();
+      renderBusList();
+      if (busState === 'ready') {
+        busMsg(`バス停 ${busStops.length} 件・路線 ${busRoutes.length} 件を表示しています。${busPartial ? 'データの一部を省略しています。' : ''} これは運行中の車両情報ではありません。`);
+      } else {
+        busMsg(result.note || '現在、この地域の公開地図データを取得できません。');
+      }
+      if (mode === 'bus') $('trafficUpdated').textContent = busLoaded ?
+        `地図データ取得 ${fmtTime(busUpdated)}${busState === 'stale' ? '（保存分）' : ''}` : 'バスデータ取得待ち';
+    } catch (err) {
+      if (seq !== busRequestId || err.name === 'AbortError') return;
+      busState = busLoaded ? 'stale' : 'error';
+      busMsg(busLoaded ? '前回取得した地図を表示しています。通信を確認してください。' :
+        'ネットワークエラーでバス停を取得できませんでした。再検索してください。');
+      renderBusList();
+      if (mode === 'bus') $('trafficUpdated').textContent = 'バスデータ取得待ち';
+    } finally {
+      if (seq === busRequestId) {
+        busLoading = false;
+        $('trafficBusLoad').disabled = false;
+        $('trafficBusLocate').disabled = false;
+      }
+    }
+  }
+  function selectMode(next) {
+    if (!['rail', 'bus', 'road'].includes(next)) return;
+    mode = next;
+    for (const b of page.querySelectorAll('.traffic-mode'))
+      b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+    $('trafficRailPanel').classList.toggle('hidden', mode !== 'rail');
+    $('trafficBusPanel').classList.toggle('hidden', mode !== 'bus');
+    $('trafficComingSoon').classList.toggle('hidden', mode !== 'road');
+    $('trafficBusAttribution').classList.toggle('hidden', mode !== 'bus');
+    $('trafficRailAttribution').classList.toggle('hidden', mode !== 'rail');
+    if (mode === 'rail') {
+      $('trafficUpdated').textContent = railUpdated ? '最終取得 ' + fmtTime(railUpdated) : '鉄道情報を確認しています';
+      if (!railUpdated) void fetchRail();
+    } else if (mode === 'bus') {
+      $('trafficUpdated').textContent = busUpdated ? '地図データ取得 ' + fmtTime(busUpdated) : 'バス停の地図検索';
+      if (!ensureBusMap()) return;
+      setTimeout(() => {if (!isOpen() || mode !== 'bus') return;busMap.invalidateSize();}, 100);
+      if (!busLoaded) void loadBus();
+    } else {
+      $('trafficUpdated').textContent = '道路情報は準備中です';
+      $('trafficComingSoon').textContent = '道路の渋滞・交通規制は、利用可能な道路交通データを接続後に表示します。';
+    }
+  }
+  function close() {
+    if (!isOpen()) return;
+    app.classList.remove('withlog-traffic-active');
+    page.classList.add('hidden');
+    page.setAttribute('aria-hidden', 'true');
+    tab.removeAttribute('aria-current');
+    if (refreshTimer) {clearInterval(refreshTimer);refreshTimer = null;}
+    busController?.abort();
+  }
+  window.closeTrafficPage = close;
+  window.openTrafficPage = () => {
+    if (app.classList.contains('hidden') || isOpen()) return;
+    for (const fn of ['closeTripPage', 'closeMemoryMap', 'closeIssTracker', 'closeWeatherPage',
+      'closeFlightTracker', 'closeNewsPage', 'closeTrendsPage', 'closeMusicTrendsPage']) window[fn]?.();
+    page.classList.remove('hidden');
+    page.setAttribute('aria-hidden', 'false');
+    app.classList.add('withlog-traffic-active');
+    tab.setAttribute('aria-current', 'page');
+    $('tabAll').classList.remove('border-b-2');
+    $('tabFollowing').classList.remove('border-b-2');
+    selectMode(mode);
+    refreshTimer = setInterval(() => {if (isOpen() && mode === 'rail') void fetchRail();}, 120000);
+  };
+  for (const name of ['switchFeedTab', 'openTripPage', 'openMemoryMap', 'openIssTracker',
+    'openWeatherPage', 'openFlightTracker', 'openNewsPage', 'openTrendsPage', 'openMusicTrendsPage']) {
+    const original = window[name];
+    if (typeof original !== 'function') continue;
+    window[name] = function(...args) {close();return original.apply(this, args);};
+  }
+  $('trafficRefresh').addEventListener('click', () => {
+    if (mode === 'rail') void fetchRail(true);
+    if (mode === 'bus') void loadBus();
+  });
+  $('trafficSearch').addEventListener('input', renderRail);
+  for (const button of page.querySelectorAll('.traffic-mode'))
+    button.addEventListener('click', () => selectMode(button.dataset.mode));
+  $('trafficBusSearch').addEventListener('input', renderBusList);
+  for (const button of page.querySelectorAll('[data-bus-kind]')) button.addEventListener('click', () => {
+    busKind = button.dataset.busKind;
+    page.querySelectorAll('[data-bus-kind]').forEach(b =>
+      b.setAttribute('aria-pressed', String(b.dataset.busKind === busKind)));
+    renderBusList();
+  });
+  $('trafficBusLoad').addEventListener('click', () => void loadBus());
+  $('trafficBusArea').addEventListener('change', event => {
+    if (event.target.value === 'custom' || !ensureBusMap()) return;
+    const point = event.target.value.split(',').map(Number);
+    busMap.setView(point, 13);
+    busMsg('エリアを変更しました。「このエリアを検索」でバス停を取得してください。');
+  });
+  $('trafficBusLocate').addEventListener('click', () => {
+    if (!navigator.geolocation) {busMsg('この端末では現在地を取得できません。');return;}
+    busMsg('現在地の利用許可を確認しています…');
+    navigator.geolocation.getCurrentPosition(
+      pos => {
+        if (!ensureBusMap()) return;
+        busMap.setView([pos.coords.latitude, pos.coords.longitude], 14);
+        $('trafficBusArea').value = 'custom';
+        busMsg('現在地の周辺に移動しました。「このエリアを検索」を押してください。');
+      },
+      () => busMsg('現在地を取得できませんでした。エリア選択または地図移動をご利用ください。'),
+      {enableHighAccuracy: false, timeout: 10000, maximumAge: 300000}
+    );
+  });
 })();
 </script>
 </body>
