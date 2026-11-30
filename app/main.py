@@ -3550,6 +3550,8 @@ def _bus_parse_overpass(data, center_lat, center_lon):
             'operator': _bus_tag(tags, 'operator:ja', 'operator', 'network'),
             'route_ref': _bus_tag(tags, 'route_ref', 'ref', max_len=100),
             'wheelchair': _bus_tag(tags, 'wheelchair', max_len=12),
+            'platform_ref': _bus_tag(tags, 'local_ref', 'platform_ref', max_len=30),
+            'shelter': _bus_tag(tags, 'shelter', max_len=12),
             'lat': round(lat, 7), 'lon': round(lon, 7), 'distance_m': round(dist),
         })
     stops.sort(key=lambda s: (s['distance_m'], s['name']))
