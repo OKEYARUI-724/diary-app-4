@@ -3674,6 +3674,33 @@ def get_traffic_bus_nearby(latitude: float = Query(..., ge=24, le=46),
 _BUS_ROUTES_TTL = 12 * 3600
 _bus_routes_cache = {}
 
+# Independently verified operator links. These entries are informational and do
+# NOT claim OSM geometry, live operation or route-map coverage.
+def _bus_official_airport_routes(lat, lon):
+    if _bus_distance_m(lat, lon, 35.6812, 139.7671) > 6500:
+        return []
+    return [
+        {'id': 'official/haneda-tokyo',
+         'name': '羽田空港連絡バス（東京駅八重洲北口・鉄鋼ビル）',
+         'ref': '空港連絡', 'operator': '京浜急行バス・東京空港交通',
+         'from': '東京駅八重洲北口（鉄鋼ビル）', 'to': '羽田空港',
+         'official_url': 'https://www.keikyu-bus.co.jp/airport/h-tokyo/',
+         'official_only': True, 'category': 'airport'},
+        {'id': 'official/narita-tyonrt',
+         'name': 'エアポートバス東京・成田（TYO-NRT）',
+         'ref': '空港連絡', 'operator': 'AIRPORT BUS TYO-NRT',
+         'from': '東京駅', 'to': '成田空港',
+         'official_url': 'https://tyo-nrt.com/',
+         'official_only': True, 'category': 'airport'},
+    ]
+
+
+def _bus_merge_official_routes(routes, lat, lon):
+    official = _bus_official_airport_routes(lat, lon)
+    if not official:
+        return list(routes)
+    return official + list(routes)
+
 
 def _bus_parse_route_list(data):
     if not isinstance(data, dict) or not isinstance(data.get('elements'), list):
@@ -3704,9 +3731,10 @@ def _bus_parse_route_list(data):
 
 @app.get('/api/traffic/bus/routes')
 def get_traffic_bus_routes(latitude: float = Query(..., ge=24, le=46),
-                           longitude: float = Query(..., ge=122, le=154)):
+                           longitude: float = Query(..., ge=122, le=154),
+                           category: str = Query('all', pattern='^(all|airport)$')):
     qlat, qlon = round(latitude, 2), round(longitude, 2)
-    key = (qlat, qlon)
+    key = (qlat, qlon, category)
     now = time.monotonic()
     with _bus_cache_lock:
         cached = _bus_routes_cache.get(key)
@@ -3717,10 +3745,21 @@ def get_traffic_bus_routes(latitude: float = Query(..., ge=24, le=46),
             _bus_upstream_usage.update(day=today, count=0)
         if (_bus_upstream_usage['count'] >= _BUS_MAX_DAILY_UPSTREAM_CALLS or
                 now - _bus_upstream_usage['last'] < _BUS_MIN_INTERVAL_SECONDS):
+            official = _bus_official_airport_routes(qlat, qlon)
+            if official:
+                return {'state': 'ready', 'routes': official, 'partial': True,
+                        'note': 'APIの再取得制限中です。確認済み公式案内を表示しています（地図線なし）。'}
             return {'state': 'limited', 'routes': [], 'note':
                     '公開APIへのアクセス間隔を制限しています。少し時間をおいて再試行してください。'}
-        query = (f'[out:json][timeout:22];relation(around:{_BUS_RADIUS_METERS},'
-                 f'{qlat:.2f},{qlon:.2f})["route"="bus"];out tags 800;')
+        if category == 'airport':
+            # Target airport-related names and endpoints around the search center,
+            # without downloading complete long-distance route geometry.
+            query = (f'[out:json][timeout:22];relation(around:6500,'
+                     f'{qlat:.2f},{qlon:.2f})["route"="bus"]'
+                     f'["name"~"空港|羽田|成田|リムジン|airport|limousine",i];out tags 180;')
+        else:
+            query = (f'[out:json][timeout:22];relation(around:{_BUS_RADIUS_METERS},'
+                     f'{qlat:.2f},{qlon:.2f})["route"="bus"];out tags 800;')
         last_problem = ''
         attempted = False
         for name, endpoint, _ in _BUS_PROVIDERS:
@@ -3744,8 +3783,10 @@ def get_traffic_bus_routes(latitude: float = Query(..., ge=24, le=46),
                 if len(raw) > 1_000_000:
                     raise ValueError('Route list too large')
                 parsed = _bus_parse_route_list(json.loads(raw))
-                data = {**parsed, 'updated_at': datetime.now(timezone.utc).isoformat(),
-                        'note': 'OpenStreetMapに登録されたバス路線です。時刻表・運行情報ではありません。'}
+                data = {**parsed,
+                        'routes': _bus_merge_official_routes(parsed['routes'], qlat, qlon),
+                        'updated_at': datetime.now(timezone.utc).isoformat(),
+                        'note': 'OSM登録路線と公式案内リンク（公式案内には経路線がありません）。時刻表・運行情報ではありません。'}
                 if len(_bus_routes_cache) >= 95:
                     oldest = min(_bus_routes_cache, key=lambda k: _bus_routes_cache[k]['when'])
                     del _bus_routes_cache[oldest]
@@ -3761,6 +3802,10 @@ def get_traffic_bus_routes(latitude: float = Query(..., ge=24, le=46),
                 last_problem = type(error).__name__
                 _bus_provider_cooldowns[name] = time.monotonic() + _BUS_PROVIDER_COOLDOWN_SECONDS
                 print(f'[TRAFFIC BUS ROUTES] {name}: {last_problem}', flush=True)
+        official = _bus_official_airport_routes(qlat, qlon)
+        if official:
+            return {'state': 'ready', 'routes': official, 'partial': True,
+                    'note': 'OSM路線の取得に失敗したため、確認できる公式案内のみ表示しています。路線の地図線はありません。'}
         if not attempted:
             return {'state': 'limited', 'routes': [],
                     'note': 'データ提供元の再試行待機中です。約90秒後に再度お試しください。'}
