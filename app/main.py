@@ -3392,3 +3392,70 @@ def trip_search_places(q: str = Query(..., min_length=2, max_length=120),
             _trip_geo_cache.clear()
         _trip_geo_cache[key.lower()] = (time.monotonic(), items)
         return {"items": items}
+
+
+# WITHLOG TRAFFIC: ODPT railway operation information.
+# Configure ODPT_API_KEY only in the server environment, never in frontend JavaScript.
+import urllib.request as _traffic_urlreq
+import urllib.parse as _traffic_urlparse
+from urllib.error import HTTPError as _TrafficHTTPError, URLError as _TrafficURLError
+from datetime import datetime as _traffic_datetime, timezone as _traffic_timezone
+
+_traffic_cache_lock = threading.Lock()
+_traffic_cache = {"when": 0.0, "items": [], "updated_at": None, "state": "unconfigured"}
+_TRAFFIC_TTL = 120
+
+def _traffic_label(v):
+    if isinstance(v, dict):
+        return str(v.get('ja') or v.get('en') or '')[:750]
+    return str(v or '')[:750]
+
+
+def _traffic_convert(raw):
+    items=[]
+    if not isinstance(raw, list):
+        raise ValueError('Unexpected ODPT response')
+    for rec in raw[:300]:
+        if not isinstance(rec, dict):
+            continue
+        info = _traffic_label(rec.get('odpt:trainInformationText'))
+        railway = _traffic_label(rec.get('odpt:railway'))
+        operator = _traffic_label(rec.get('odpt:operator'))
+        if not railway and not operator:
+            continue
+        warnings = ('遅延', '見合わせ', '運休', '中止', '変更', '支障', '再開', '事故', '運転調整', '運転を取りやめ')
+        items.append({
+            'railway': railway, 'operator': operator,
+            'text': info, 'date': str(rec.get('dc:date') or rec.get('odpt:timeOfOrigin') or '')[:40],
+            'warning': any(word in info for word in warnings),
+        })
+    return items
+
+
+@app.get('/api/traffic/rail')
+def get_traffic_rail(refresh: bool = False):
+    key = os.getenv('ODPT_API_KEY', '').strip()
+    if not key:
+        return {'state': 'unconfigured', 'items': [], 'updated_at': None}
+    now = time.monotonic()
+    with _traffic_cache_lock:
+        previous = dict(_traffic_cache)
+        # User refresh still respects the global upstream rate limit.
+        if now - previous['when'] < _TRAFFIC_TTL:
+            return {'state': previous['state'], 'items': previous['items'], 'updated_at': previous['updated_at']}
+        # Lock also prevents several users from simultaneously calling the upstream.
+        params = _traffic_urlparse.urlencode({'acl:consumerKey': key})
+        url = 'https://api.odpt.org/api/v4/odpt:TrainInformation?' + params
+        try:
+            req = _traffic_urlreq.Request(url, headers={'Accept': 'application/json', 'User-Agent': 'WITHLOG/1.0'})
+            with _traffic_urlreq.urlopen(req, timeout=10) as resp:
+                body = resp.read(600001)
+            if len(body) > 600000:
+                raise ValueError('ODPT response too large')
+            items = _traffic_convert(json.loads(body))
+            current = _traffic_datetime.now(_traffic_timezone.utc).isoformat()
+            _traffic_cache.update(when=time.monotonic(), items=items, updated_at=current, state='ready')
+        except (_TrafficHTTPError, _TrafficURLError, ValueError, TimeoutError, OSError, json.JSONDecodeError) as err:
+            print(f'[TRAFFIC ODPT] {type(err).__name__}', flush=True)
+            _traffic_cache.update(when=time.monotonic(), state='stale' if previous['updated_at'] else 'error')
+        return {'state': _traffic_cache['state'], 'items': _traffic_cache['items'], 'updated_at': _traffic_cache['updated_at']}

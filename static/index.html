@@ -7053,6 +7053,7 @@ html body #appView #withlogFeedTabBar #tabMemoryMap:focus-visible {
       <button id="tabAll" onclick="switchFeedTab('all')" class="pb-2 text-slate-900 border-b-2 border-slate-900">ALL</button>
       <button id="tabFollowing" onclick="switchFeedTab('following')" class="pb-2 text-slate-400 hover:text-slate-700">FOLLOWING</button>
       <button id="tabMemoryMap" type="button" onclick="openMemoryMap()" aria-label="思い出マップを開く"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20V6.5Z" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 4v13.5M15 6.5V20" stroke-width="1.6" stroke-linecap="round"/></svg>MEMORY MAP</button>
+      <button id="tabTraffic" type="button" onclick="openTrafficPage()" aria-label="TRAFFIC 鉄道運行情報を開く"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="5" y="3" width="14" height="16" rx="4"/><path d="M8 7h8M8 12h8M7 21l3-3m7 3-3-3" stroke-linecap="round"/><circle cx="9" cy="15" r=".7" fill="currentColor"/><circle cx="15" cy="15" r=".7" fill="currentColor"/></svg> TRAFFIC</button>
       <button id="tabTrip" type="button" onclick="openTripPage()" aria-label="TRIP 旅行プランナーを開く"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4" y="7" width="16" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M4 13h16M11 13v2h2v-2" stroke-linecap="round"/></svg> TRIP</button>
       <button id="tabISS" type="button" onclick="openIssTracker()" aria-label="ISS TRACKER ページを開く">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M8 10l6 6M5 14l5 5M14 5l5 5M10 3l11 11-7 7L3 10l7-7z" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg> ISS
@@ -7158,6 +7159,29 @@ html body #appView #withlogFeedTabBar #tabMemoryMap:focus-visible {
           <div id="tripEmpty" class="trip-empty"><div class="trip-empty-symbol">✦</div><h3>WHERE TO NEXT?</h3><p>新しい旅を作成して、行き先と訪れたい場所を登録しましょう。</p><button type="button" id="tripEmptyNew">＋ 旅を計画する</button></div>
         </div>
       </div>
+    </section>
+
+    <!-- TRAFFIC: ODPT train operating information; other modes are explicitly future stages -->
+    <section id="trafficPage" class="hidden" aria-label="TRAFFIC 日本の交通情報" aria-hidden="true">
+      <div class="traffic-hero">
+        <div class="traffic-kicker">WITHLOG / LIVE MOBILITY</div>
+        <h2>TRAFFIC<span>.</span></h2>
+        <p>日本の鉄道運行情報をまとめてチェック。道路・バスは今後対応予定です。</p>
+        <div class="traffic-hero-bottom"><span id="trafficUpdated">情報を準備しています</span><button id="trafficRefresh" type="button">↻ 更新</button></div>
+      </div>
+      <div class="traffic-modes" role="group" aria-label="交通手段">
+        <button type="button" class="traffic-mode" aria-pressed="true" data-mode="rail">鉄道</button>
+        <button type="button" class="traffic-mode" aria-pressed="false" data-mode="bus">バス <span>準備中</span></button>
+        <button type="button" class="traffic-mode" aria-pressed="false" data-mode="road">道路 <span>準備中</span></button>
+      </div>
+      <div id="trafficRailPanel">
+        <div class="traffic-toolbar"><div><h3>鉄道運行情報</h3><p>ODPTで取得できる対応路線の運行情報</p></div><input id="trafficSearch" type="search" placeholder="事業者・路線名で検索" aria-label="事業者・路線名で検索"></div>
+        <div id="trafficSummary" class="traffic-summary" aria-live="polite"></div>
+        <div id="trafficItems" class="traffic-items" aria-live="polite"></div>
+      </div>
+      <div id="trafficComingSoon" class="traffic-coming hidden" aria-live="polite"></div>
+      <p class="traffic-attribution">情報提供：公共交通オープンデータセンター（ODPT）／各交通事業者。対象事業者・路線のみ表示します。利用前に公式情報も確認してください。</p>
+      <a class="traffic-source-link" href="https://developer.odpt.org/" target="_blank" rel="noopener noreferrer">データ提供元について ↗</a>
     </section>
 
     <!-- MEMORY MAP: only already-visible posts with explicit valid locations appear -->
@@ -15211,5 +15235,76 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
 })();
 </script>
 
+
+<style id="withlog-traffic-style">
+#appView.withlog-traffic-active > main,#appView.withlog-traffic-active > #storiesSection{display:none!important}
+#trafficPage{padding:8px 0 110px;min-width:0;color:var(--wl-ink)}
+#trafficPage.hidden,#trafficPage .hidden{display:none!important}
+#appView #withlogFeedTabBar #tabTraffic{display:flex;align-items:center;justify-content:flex-start;gap:11px;white-space:nowrap;min-height:46px;padding:12px 14px!important;color:var(--wl-muted)!important;background:transparent!important;border:1px solid transparent!important;border-radius:16px!important;font-size:12px!important;font-weight:800!important}
+#appView #withlogFeedTabBar #tabTraffic svg{width:18px;height:18px;flex:none}
+#appView.withlog-traffic-active #withlogFeedTabBar #tabTraffic{background:linear-gradient(115deg,rgba(236,128,51,.28),rgba(236,128,51,.13))!important;border-color:rgba(220,125,62,.45)!important;color:var(--wl-ink)!important}
+#appView #withlogFeedTabBar #tabTraffic::after{display:none!important;content:none!important}
+#trafficPage .traffic-hero{border:1px solid rgba(239,158,96,.36)!important;border-radius:29px;padding:clamp(23px,4vw,41px);background:radial-gradient(ellipse at 90% 8%,rgba(234,122,46,.33),transparent 58%),linear-gradient(115deg,#18100f,#40231b)!important;color:#fff3e9!important}
+#trafficPage .traffic-kicker{color:#f6a76f;font-size:11px;font-weight:850;letter-spacing:.15em}
+#trafficPage .traffic-hero h2{font-size:clamp(34px,5vw,56px);font-weight:950;line-height:1.2;letter-spacing:-.055em;margin:14px 0 8px;color:#fff5eb!important}
+#trafficPage .traffic-hero h2 span{color:#f49543}
+#trafficPage .traffic-hero p{font-size:12px;line-height:1.8;color:#ead0bf!important}
+#trafficPage .traffic-hero-bottom{margin-top:22px;display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap;color:#d8b7a4;font-size:11px}
+#trafficPage #trafficRefresh{background:rgba(239,143,76,.2)!important;border:1px solid rgba(248,181,127,.4)!important;color:#fff2e8!important;padding:11px 20px!important;border-radius:999px!important;font-size:12px;font-weight:850}
+#trafficPage #trafficRefresh:disabled{opacity:.6}
+#trafficPage .traffic-modes{display:flex;gap:10px;flex-wrap:wrap;margin:20px 0}
+#trafficPage .traffic-mode{background:var(--wl-chip)!important;border:1px solid var(--wl-border)!important;color:var(--wl-ink)!important;border-radius:999px!important;min-height:42px;padding:10px 19px!important;font-size:12px;font-weight:850}
+#trafficPage .traffic-mode[aria-pressed="true"]{background:#de7738!important;color:white!important;border-color:#de7738!important}
+#trafficPage .traffic-mode span{font-size:9px;opacity:.75;margin-left:4px}
+#trafficPage .traffic-toolbar{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:12px 0 17px}
+#trafficPage .traffic-toolbar h3{font-size:18px;font-weight:900}
+#trafficPage .traffic-toolbar p{font-size:11px;color:var(--wl-muted);margin-top:4px}
+#trafficPage #trafficSearch{min-width:220px;max-width:380px;width:100%;border:1px solid var(--wl-border)!important;border-radius:14px!important;padding:12px 15px!important;background:var(--wl-chip)!important;color:var(--wl-ink)!important;font-size:12px}
+#trafficPage .traffic-summary{font-size:11px;color:var(--wl-muted);margin:0 0 12px}
+#trafficPage .traffic-items{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#trafficPage .traffic-card{padding:20px;background:var(--wl-surface)!important;border:1px solid var(--wl-border)!important;border-radius:20px;min-width:0;display:grid;gap:10px}
+#trafficPage .traffic-card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+#trafficPage .traffic-card h4{font-size:15px;font-weight:900;overflow-wrap:anywhere}
+#trafficPage .traffic-company{font-size:10px;color:var(--wl-muted);margin-top:5px}
+#trafficPage .traffic-status{flex:none;font-size:10px;font-weight:850;border:1px solid var(--wl-border);padding:5px 9px;border-radius:100px;color:var(--wl-muted)}
+#trafficPage .traffic-status.warn{color:#ef9a56;border-color:rgba(239,154,86,.45);background:rgba(239,154,86,.1)}
+#trafficPage .traffic-card p{font-size:12px;line-height:1.8;color:var(--wl-ink);white-space:pre-wrap;overflow-wrap:anywhere}
+#trafficPage .traffic-card time{font-size:10px;color:var(--wl-muted)}
+#trafficPage .traffic-empty,#trafficPage .traffic-coming{grid-column:1/-1;background:var(--wl-surface)!important;border:1px solid var(--wl-border)!important;border-radius:20px;padding:27px 23px;line-height:1.8;color:var(--wl-ink);font-size:12px}
+#trafficPage .traffic-empty strong{display:block;font-size:17px;margin-bottom:8px}
+#trafficPage .traffic-attribution{font-size:10px;line-height:1.8;color:var(--wl-muted);margin-top:23px}
+#trafficPage .traffic-source-link{display:inline-block;font-size:11px;color:var(--wl-accent);margin-top:8px;text-decoration:underline;text-underline-offset:3px}
+@media(max-width:800px){#trafficPage .traffic-items{grid-template-columns:1fr}}
+@media(max-width:640px){#appView #withlogFeedTabBar #tabTraffic{min-height:38px!important;padding:9px 12px!important;border-radius:999px!important;font-size:10px!important}#appView #withlogFeedTabBar #tabTraffic svg{width:15px;height:15px}#trafficPage{padding:8px 10px calc(105px + env(safe-area-inset-bottom))}#trafficPage .traffic-toolbar{align-items:stretch}#trafficPage #trafficSearch{max-width:none}#trafficPage .traffic-hero{border-radius:24px}}
+</style>
+
+<script id="withlog-traffic-script">
+(() => {
+  'use strict';
+  const app=document.getElementById('appView'), page=document.getElementById('trafficPage'), tab=document.getElementById('tabTraffic');
+  if(!app||!page||!tab)return;
+  const $=id=>document.getElementById(id);
+  let cache=[],lastState='unconfigured',lastUpdated=null,loading=false,opened=false,refreshTimer=null,mode='rail';
+  const node=(tag,cls,value)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(value!==undefined)el.textContent=value;return el};
+  const isOpen=()=>app.classList.contains('withlog-traffic-active')&&!page.classList.contains('hidden');
+  const fmtTime=x=>{if(!x)return '時刻不明';const d=new Date(x);return Number.isNaN(+d)?'時刻不明':d.toLocaleString('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})};
+  const shortName=value=>String(value||'').replace(/^odpt\.(Railway|Operator):/,'').replace(/^odpt:(Railway|Operator):/,'').replace(/^.*?:/,'').replace(/\./g,' / ');
+  function empty(title,body){const el=node('div','traffic-empty');el.append(node('strong','',title));el.append(node('p','',body));return el}
+  function render(){const host=$('trafficItems');host.replaceChildren();const term=$('trafficSearch').value.trim().toLocaleLowerCase();if(lastState==='unconfigured'){host.append(empty('交通情報の接続準備中','ODPTのAPIキーがまだ設定されていません。設定後、対応事業者の運行情報を表示します。'));$('trafficSummary').textContent='データ未接続';return}
+    if(lastState==='error'&&!cache.length){host.append(empty('交通情報を取得できませんでした','一時的にデータを取得できません。時間をおいて更新してください。'));$('trafficSummary').textContent='現在の情報は取得できていません';return}
+    const matches=cache.filter(it=>[it.railway,it.operator,it.text].some(x=>String(x||'').toLocaleLowerCase().includes(term)));
+    $('trafficSummary').textContent=`${matches.length}件の運行情報${lastState==='stale'?'（前回取得した情報）':''} ／ 更新 ${fmtTime(lastUpdated)}`;
+    if(!matches.length){host.append(empty(term?'検索結果はありません':'公開中のデータがありません',term?'別の事業者名・路線名で検索してください。':'対応路線に情報がない場合があります。情報がないことは平常運転を意味しません。'));return}
+    for(const item of matches){const card=node('article','traffic-card');const top=node('div','traffic-card-top');const left=node('div','');left.append(node('h4','',shortName(item.railway)||'路線名未登録'));left.append(node('div','traffic-company',shortName(item.operator)||'事業者名未登録'));const status=node('span','traffic-status'+(item.warning?' warn':''),item.warning?'運行情報あり':'情報を確認');top.append(left,status);card.append(top,node('p','',item.text||'詳細は公式の案内をご確認ください。'),node('time','',`発表 ${fmtTime(item.date)}`));host.append(card)}
+  }
+  async function fetchData(force=false){if(loading||mode!=='rail')return;loading=true;const btn=$('trafficRefresh');btn.disabled=true;$('trafficUpdated').textContent='情報を取得しています…';try{const res=await fetch('/api/traffic/rail'+(force?'?refresh=1':''),{cache:'no-store'});if(!res.ok)throw Error('upstream');const data=await res.json();lastState=data.state||'error';cache=Array.isArray(data.items)?data.items:[];lastUpdated=data.updated_at||null;$('trafficUpdated').textContent=lastState==='ready'?'最終取得 '+fmtTime(lastUpdated):lastState==='stale'?'前回の取得情報を表示中':'情報を取得できませんでした';render()}catch{lastState=cache.length?'stale':'error';$('trafficUpdated').textContent='通信状況を確認してください';render()}finally{loading=false;btn.disabled=false}}
+  function selectMode(next){mode=next;for(const b of page.querySelectorAll('.traffic-mode'))b.setAttribute('aria-pressed',String(b.dataset.mode===mode));$('trafficRailPanel').classList.toggle('hidden',mode!=='rail');$('trafficComingSoon').classList.toggle('hidden',mode==='rail');if(mode==='rail'){if(!lastUpdated)void fetchData();return}const msg=mode==='bus'?'バスの現在位置・遅延情報は、対応事業者のデータ接続後に表示します。':'道路の渋滞・交通規制は、利用可能な道路交通データを接続後に表示します。';$('trafficComingSoon').textContent=msg}
+  function close(){if(!isOpen())return;app.classList.remove('withlog-traffic-active');page.classList.add('hidden');page.setAttribute('aria-hidden','true');tab.removeAttribute('aria-current');if(refreshTimer){clearInterval(refreshTimer);refreshTimer=null}}
+  window.closeTrafficPage=close;
+  window.openTrafficPage=()=>{if(app.classList.contains('hidden'))return;if(isOpen())return;for(const fn of ['closeTripPage','closeMemoryMap','closeIssTracker','closeWeatherPage','closeFlightTracker','closeNewsPage','closeTrendsPage','closeMusicTrendsPage'])window[fn]?.();page.classList.remove('hidden');page.setAttribute('aria-hidden','false');app.classList.add('withlog-traffic-active');tab.setAttribute('aria-current','page');$('tabAll').classList.remove('border-b-2');$('tabFollowing').classList.remove('border-b-2');selectMode('rail');refreshTimer=setInterval(()=>{if(isOpen()&&mode==='rail')void fetchData()},120000)};
+  for(const name of ['switchFeedTab','openTripPage','openMemoryMap','openIssTracker','openWeatherPage','openFlightTracker','openNewsPage','openTrendsPage','openMusicTrendsPage']){const original=window[name];if(typeof original!=='function')continue;window[name]=function(...args){close();return original.apply(this,args)}}
+  $('trafficRefresh').addEventListener('click',()=>void fetchData(true));$('trafficSearch').addEventListener('input',render);for(const b of page.querySelectorAll('.traffic-mode'))b.addEventListener('click',()=>selectMode(b.dataset.mode));
+})();
+</script>
 </body>
 </html>
