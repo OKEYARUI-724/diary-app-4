@@ -15430,6 +15430,15 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
 #trafficPage .traffic-bus-journey{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:9px;margin:12px 0;padding:11px;border:1px solid rgba(233,130,64,.4);background:rgba(233,130,64,.09);border-radius:12px;font-size:11px}
 #trafficPage .traffic-bus-journey strong{font-size:12px;overflow-wrap:anywhere}
 #trafficPage .traffic-bus-journey span{color:#e98240;font-weight:900}
+#trafficPage .traffic-bus-reference{margin:14px 0 5px;padding:14px;border:1px solid var(--wl-border);background:var(--wl-chip);border-radius:14px}
+#trafficPage .traffic-bus-reference-title{display:block;font-size:12px;font-weight:900;color:var(--wl-ink);margin-bottom:7px}
+#trafficPage .traffic-bus-reference-note{font-size:10px;color:var(--wl-muted);line-height:1.7;margin:6px 0 10px}
+#trafficPage .traffic-bus-reference-links{display:flex;flex-wrap:wrap;gap:8px;margin-top:9px}
+#trafficPage .traffic-bus-reference-links a{max-width:100%;overflow-wrap:anywhere}
+#trafficPage .traffic-bus-reference-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:9px 0}
+#trafficPage .traffic-bus-reference-fields div{font-size:11px;line-height:1.6;overflow-wrap:anywhere}
+#trafficPage .traffic-bus-reference-fields small{display:block;font-size:10px;color:var(--wl-muted)}
+@media(max-width:640px){#trafficPage .traffic-bus-reference-fields{grid-template-columns:1fr}}
 </style>
 <script id="withlog-traffic-script">
 (() => {
@@ -15637,7 +15646,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
           lineCap:'round', lineJoin:'round', interactive:false}).addTo(busRouteLayer);
         segments++;
       }
-      if (!segments) {status.textContent = data.note || 'この路線には描画可能な道路形状が登録されていません。';busRouteMapStatus(status.textContent,'error');return;}
+      if (!segments) {status.textContent = data.note || '描画可能な道路形状はありません。下の路線情報や公式検索リンクからご確認ください。';busRouteMapStatus(status.textContent,'error');return;}
       busRouteDisplayedId = item.id;
       busRouteMapStatus(`${item.from || '起点未登録'} → ${item.to || '終点未登録'} ／ 登録経路 ${segments}区間`, 'ready');
       // Pin true stop coordinates when they are explicitly present in the route relation.
@@ -15667,10 +15676,54 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       if (sequence === busRouteSequence) trigger.disabled = false;
     }
   }
+  // A route remains inspectable even if OSM has no road geometry. Links below
+  // open a live search; they do not assert that a timetable or service is current.
+  function busRouteReference(item) {
+    const box = node('section', 'traffic-bus-reference');
+    box.append(node('strong', 'traffic-bus-reference-title', '路線情報・公式案内を確認'));
+    const fields = node('div', 'traffic-bus-reference-fields');
+    for (const [label, value] of [
+      ['運行事業者', item.operator || '未登録'],
+      ['系統番号', item.ref || '未登録'],
+      ['出発地', item.from || '未登録'],
+      ['到着地', item.to || '未登録']
+    ]) {
+      const cell = node('div', '');
+      cell.append(node('small', '', label), node('strong', '', String(value)));
+      fields.append(cell);
+    }
+    box.append(fields);
+    const links = node('div', 'traffic-bus-reference-links');
+    const addLink = (caption, url) => {
+      const link = node('a', 'traffic-bus-detail-link', caption);
+      link.href = url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+      links.append(link);
+    };
+    if (item.official_url && /^https:\/\/[^\s]+$/.test(item.official_url))
+      addLink('事業者の公式路線案内を開く ↗', item.official_url);
+    const parts = [item.operator, item.name, item.ref, item.from, item.to]
+      .filter(Boolean).map(value => String(value).trim());
+    const term = parts.join(' ');
+    // Search links are a fallback for any Japanese city. A result is not guaranteed.
+    addLink('公式サイト・時刻表を検索 ↗', 'https://www.google.com/search?q=' +
+      encodeURIComponent(term + ' バス 公式 時刻表 乗り場'));
+    if (item.from && item.to) {
+      // Google Maps suggests public-transport options, not a verified bus route.
+      addLink('出発地と到着地の交通経路を調べる ↗',
+        'https://www.google.com/maps/dir/?api=1&origin=' + encodeURIComponent(item.from) +
+        '&destination=' + encodeURIComponent(item.to) + '&travelmode=transit');
+    }
+    if (/^relation\/\d+$/.test(String(item.id)))
+      addLink('OSMに登録された路線情報 ↗', 'https://www.openstreetmap.org/' + item.id);
+    box.append(links);
+    box.append(node('p', 'traffic-bus-reference-note',
+      '経路線が描けない路線でも、登録情報と外部の路線案内を確認できます。外部検索は候補の表示であり、運行の有無・経由地・時刻を保証しません。乗車前に公式情報をご確認ください。'));
+    return box;
+  }
   function attachBusRouteActions(item, host) {
     if (item.official_only) {
       const note = node('p','traffic-bus-route-status',
-        '公式事業者の案内です。OSM経路形状がないため走行経路の線は表示できません。');
+        '公式路線の案内があります。道路の経路座標は未取得ですが、上の「路線情報・公式案内」から路線・時刻表を確認できます。');
       const link = node('a','traffic-bus-detail-link','公式時刻表・乗り場案内を開く ↗');
       if (item.official_url && /^https:\/\//.test(item.official_url)) {
         link.href = item.official_url;
@@ -15788,7 +15841,10 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       } else head.append(copy);
     }
     host.append(head);
-    if (type === 'route') attachBusRouteActions(item,host);
+    if (type === 'route') {
+      host.append(busRouteReference(item));
+      attachBusRouteActions(item,host);
+    }
     if (isGroup) {
       const heading = node('h5','traffic-bus-subheading','登録されている乗り場・地点');
       const places = node('div','traffic-bus-platforms');
