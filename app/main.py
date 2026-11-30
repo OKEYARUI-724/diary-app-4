@@ -3676,23 +3676,46 @@ _bus_routes_cache = {}
 
 # Independently verified operator links. These entries are informational and do
 # NOT claim OSM geometry, live operation or route-map coverage.
+# Independently verified routes for supported regional hubs. The OSM search below
+# works in *any* selected/current-location area; these entries are only fallbacks.
+# Keep information-only entries separate from actual geometry and live status.
+_BUS_AIRPORT_OFFICIAL_HUBS = (
+    (35.6812, 139.7671, 9000, (
+        ('tokyo-haneda', '羽田空港連絡バス（東京駅八重洲北口）', '京浜急行バス・東京空港交通', '東京駅八重洲北口（鉄鋼ビル）', '羽田空港', 'https://www.keikyu-bus.co.jp/airport/h-tokyo/'),
+        ('tokyo-narita', 'エアポートバス東京・成田', 'AIRPORT BUS TYO-NRT', '東京駅', '成田空港', 'https://tyo-nrt.com/'),
+    )),
+    (35.6586, 139.3390, 10000, (
+        ('hachioji-haneda', '高尾・八王子～羽田空港線', '西東京バス・東京空港交通', '高尾・八王子', '羽田空港', 'https://www.nisitokyobus.co.jp/kousoku/298.html'),
+    )),
+    (43.0687, 141.3508, 14000, (
+        ('sapporo-chitose', '札幌都心～新千歳空港', '北都交通・北海道中央バス', '札幌都心', '新千歳空港', 'https://www.hokto.co.jp/sapporo-chitose/'),
+        ('sapporo-okadama', '札幌都心～丘珠空港', '北都交通', '札幌市内', '丘珠空港', 'https://www.hokto.co.jp/airport-liner-bus/'),
+    )),
+    (42.7752, 141.6923, 7500, (
+        ('chitose-sapporo', '新千歳空港～札幌都心', '北都交通・北海道中央バス', '新千歳空港', '札幌都心', 'https://www.hokto.co.jp/sapporo-chitose/'),
+    )),
+    (34.7025, 135.4959, 12000, (
+        ('osaka-itami', '大阪駅前～大阪（伊丹）空港', '阪急観光バス', '大阪駅前（梅田）', '大阪（伊丹）空港', 'https://www.hankyu-kankobus.co.jp/limousine/'),
+        ('osaka-kansai', '大阪駅前～関西国際空港', '関西空港交通ほか', '大阪駅前（梅田）', '関西国際空港', 'https://www.kate.co.jp/timetable/detail/UM/'),
+    )),
+    (33.5902, 130.4206, 9000, (
+        ('hakata-fukuoka', '博多駅筑紫口～福岡空港国際線', '西日本鉄道', '博多駅筑紫口', '福岡空港国際線', 'https://www.nishitetsu.jp/bus/rosen/sightseeing/'),
+    )),
+)
+
+
 def _bus_official_airport_routes(lat, lon):
-    if _bus_distance_m(lat, lon, 35.6812, 139.7671) > 6500:
-        return []
-    return [
-        {'id': 'official/haneda-tokyo',
-         'name': '羽田空港連絡バス（東京駅八重洲北口・鉄鋼ビル）',
-         'ref': '空港連絡', 'operator': '京浜急行バス・東京空港交通',
-         'from': '東京駅八重洲北口（鉄鋼ビル）', 'to': '羽田空港',
-         'official_url': 'https://www.keikyu-bus.co.jp/airport/h-tokyo/',
-         'official_only': True, 'category': 'airport'},
-        {'id': 'official/narita-tyonrt',
-         'name': 'エアポートバス東京・成田（TYO-NRT）',
-         'ref': '空港連絡', 'operator': 'AIRPORT BUS TYO-NRT',
-         'from': '東京駅', 'to': '成田空港',
-         'official_url': 'https://tyo-nrt.com/',
-         'official_only': True, 'category': 'airport'},
-    ]
+    result = []
+    for hub_lat, hub_lon, radius, entries in _BUS_AIRPORT_OFFICIAL_HUBS:
+        if _bus_distance_m(lat, lon, hub_lat, hub_lon) > radius:
+            continue
+        for code, name, operator, origin, destination, url in entries:
+            result.append({
+                'id': f'official/{code}', 'name': name, 'ref': '空港連絡',
+                'operator': operator, 'from': origin, 'to': destination,
+                'official_url': url, 'official_only': True, 'category': 'airport',
+            })
+    return result
 
 
 def _bus_merge_official_routes(routes, lat, lon):
@@ -3754,9 +3777,14 @@ def get_traffic_bus_routes(latitude: float = Query(..., ge=24, le=46),
         if category == 'airport':
             # Target airport-related names and endpoints around the search center,
             # without downloading complete long-distance route geometry.
-            query = (f'[out:json][timeout:22];relation(around:6500,'
+            # Search in any city: airports may appear only in from/to/via or
+            # service descriptions rather than in the route name. Avoid pulling
+            # full geometry; filter tags at the Overpass server.
+            airport_words = '空港|羽田|成田|新千歳|伊丹空港|関西国際|関空|福岡空港|airport|limousine|airbus|エアポート'
+            query = (f'[out:json][timeout:22];relation(around:8500,'
                      f'{qlat:.2f},{qlon:.2f})["route"="bus"]'
-                     f'["name"~"空港|羽田|成田|リムジン|airport|limousine",i];out tags 180;')
+                     f'[~"^(name|from|to|via|description|network)$"~"{airport_words}",i];'
+                     'out tags 260;')
         else:
             query = (f'[out:json][timeout:22];relation(around:{_BUS_RADIUS_METERS},'
                      f'{qlat:.2f},{qlon:.2f})["route"="bus"];out tags 800;')

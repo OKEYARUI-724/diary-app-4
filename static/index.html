@@ -15868,7 +15868,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       status.textContent = busRoutesLastMessage || '路線を取得できませんでした。再度お試しください。';
     } else if (busKind === 'airport') {
       const found = busAirportLoaded ? busAirportRoutes : busRoutes.filter(busIsAirport);
-      status.textContent = `${found.length}件の空港連絡候補。専用検索で追加取得できます。公式案内には走行経路の線がありません。`;
+      status.textContent = `${found.length}件の空港連絡候補。全国の選択エリア／現在地で検索できます。公式案内のみの路線には経路線がありません。`;
     } else if (busRoutes.length) status.textContent = `${busRoutes.length}件の路線があります。OSM登録路線は地図に経路を表示できます。`;
     else status.textContent = 'バス停とは別に路線一覧を取得できます。';
   }
@@ -15946,7 +15946,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       host.append(node('p', 'traffic-bus-list-note',
         term ? '一致する項目はありません。検索語を変えるか、地図のエリアを移動してください。' :
         busKind === 'stop' ? 'この範囲に登録されたバス停が見つかりませんでした。' :
-        busKind === 'airport' ? '「空港連絡を検索」を押してください。OSMに未登録の路線は公式案内だけを表示します。' :
+        busKind === 'airport' ? 'この周辺で登録された空港連絡路線がありません。全エリア対応の検索を実行するか、別のエリアをお試しください。' :
         !busRoutes.length && busRoutesState !== 'ready' ? '「路線を取得」ボタンから、路線だけを読み込めます。' :
         'この範囲の路線データは未登録の可能性があります。実際に路線が存在しないことを意味しません。'));
       return;
