@@ -7347,6 +7347,7 @@ html body #appView #withlogFeedTabBar #tabMemoryMap:focus-visible {
             <div id="trafficBusMap" role="application" aria-label="バス停と選択したバス路線の登録形状が表示される地図"></div>
             <div id="trafficBusMapStatus" class="traffic-bus-map-status" role="status" aria-live="polite" hidden></div>
             <div id="trafficBusRouteLegend" class="traffic-bus-route-key" hidden>オレンジ線：選択した路線のOSM登録形状</div>
+            <a id="trafficBusGoogleDirections" class="traffic-bus-google-directions" href="#" target="_blank" rel="noopener noreferrer" hidden>Googleマップで交通経路を確認 ↗</a>
             <p class="traffic-bus-map-note">右側で路線を選ぶと、登録されている走行経路を地図に表示します。</p>
           </div>
           <div class="traffic-bus-results">
@@ -15557,6 +15558,10 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
 #trafficPage .traffic-bus-route-key[hidden]{display:none!important}
 #trafficPage .traffic-bus-route-key{display:inline-flex;align-items:center;gap:8px;font-size:10px;color:var(--wl-muted);margin:9px 0}
 #trafficPage .traffic-bus-route-key::before{content:"";display:inline-block;width:27px;border-top:4px solid #e98240;border-radius:5px}
+#trafficPage .traffic-bus-google-directions{display:inline-flex;align-items:center;justify-content:center;margin:8px 14px 4px;padding:11px 16px;border-radius:12px;border:1px solid #dc874e;background:#b86e3f;color:#fff!important;font-size:12px;font-weight:850;text-decoration:none;max-width:calc(100% - 28px);white-space:normal;text-align:center}
+#trafficPage .traffic-bus-google-directions[hidden]{display:none!important}
+#trafficPage .traffic-bus-google-directions:hover{background:#cc814d}
+
 #trafficPage .traffic-bus-route-clear{border:1px solid var(--wl-border)!important;border-radius:10px!important;padding:7px 10px!important;background:var(--wl-chip)!important;color:var(--wl-ink)!important;font-size:10px;font-weight:800}
 #trafficPage .traffic-bus-field strong{overflow-wrap:anywhere}
 #trafficPage .traffic-bus-endpoint-label{background:rgba(24,20,19,.95);color:#fff;border:1px solid #e98240;border-radius:12px;padding:6px 9px;font-size:11px;font-weight:800;white-space:nowrap;max-width:180px;overflow:hidden;text-overflow:ellipsis;box-shadow:none}
@@ -15780,6 +15785,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     busMarkerById.clear();
     if (busSearchCircle && busMap) busMap.removeLayer(busSearchCircle);
     busSearchCircle = null;
+    updateBusGoogleDirections();
     $('trafficBusDetail').replaceChildren(node('div', 'traffic-bus-detail-empty',
       'このエリアを検索してから、バス停または路線を選択してください。'));
     $('trafficBusLoad').disabled = false;
@@ -15852,6 +15858,28 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       if (sequence === busRouteSequence) trigger.disabled = false;
     }
   }
+  // Google Maps opens a live transit planner, not the selected route's verified road shape.
+  // Prefer both named terminals; otherwise open a search for the selected route.
+  function busGoogleDirectionsUrl(item) {
+    const from = String(item.from || '').trim();
+    const to = String(item.to || '').trim();
+    const invalid = /^(未登録|不明|起点未登録|終点未登録|unknown|none|-|ー)$/i;
+    if (from && to && !invalid.test(from) && !invalid.test(to)) {
+      return 'https://www.google.com/maps/dir/?api=1&origin=' + encodeURIComponent(from) +
+        '&destination=' + encodeURIComponent(to) + '&travelmode=transit';
+    }
+    const keywords = [item.name, item.operator, item.ref, from, to, 'バス 路線'].filter(Boolean).join(' ');
+    return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(keywords);
+  }
+  function updateBusGoogleDirections(item = null) {
+    const link = $('trafficBusGoogleDirections');
+    if (!link) return;
+    if (!item) { link.hidden = true; link.removeAttribute('href'); return; }
+    link.href = busGoogleDirectionsUrl(item);
+    const validEndpoints = item.from && item.to && !/^(未登録|不明|起点未登録|終点未登録)$/i.test(item.from) && !/^(未登録|不明|起点未登録|終点未登録)$/i.test(item.to);
+    link.textContent = validEndpoints ? 'Googleマップで交通経路を確認 ↗' : 'Googleマップでこの路線を検索 ↗';
+    link.hidden = false;
+  }
   // A route remains inspectable even if OSM has no road geometry. Links below
   // open a live search; they do not assert that a timetable or service is current.
   function busRouteReference(item) {
@@ -15883,12 +15911,8 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     // Search links are a fallback for any Japanese city. A result is not guaranteed.
     addLink('公式サイト・時刻表を検索 ↗', 'https://www.google.com/search?q=' +
       encodeURIComponent(term + ' バス 公式 時刻表 乗り場'));
-    if (item.from && item.to) {
-      // Google Maps suggests public-transport options, not a verified bus route.
-      addLink('出発地と到着地の交通経路を調べる ↗',
-        'https://www.google.com/maps/dir/?api=1&origin=' + encodeURIComponent(item.from) +
-        '&destination=' + encodeURIComponent(item.to) + '&travelmode=transit');
-    }
+    addLink(item.from && item.to ? 'Googleマップで交通経路を確認 ↗' : 'Googleマップで路線を検索 ↗',
+      busGoogleDirectionsUrl(item));
     if (/^relation\/\d+$/.test(String(item.id)))
       addLink('OSMに登録された路線情報 ↗', 'https://www.openstreetmap.org/' + item.id);
     box.append(links);
@@ -15981,6 +16005,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
   function showBusDetail(item, type = 'stop') {
     const host = $('trafficBusDetail');
     host.replaceChildren();
+    updateBusGoogleDirections(type === 'route' ? item : null);
     const head = node('div', 'traffic-bus-detail-head');
     const copy = node('div');
     const isGroup = type === 'group';
@@ -16276,7 +16301,8 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       busSelectedId = null;
       busSelectedGroup = null;
       buildBusStopGroups();
-      $('trafficBusDetail').replaceChildren(node('div', 'traffic-bus-detail-empty',
+      updateBusGoogleDirections();
+    $('trafficBusDetail').replaceChildren(node('div', 'traffic-bus-detail-empty',
         'バス停または路線を選ぶと、ここに詳細を表示します。'));
       drawBusMap();
       renderBusList();
@@ -16377,6 +16403,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     busSelectedId = null;
     busSelectedGroup = null;
     highlightBusMarker();
+    updateBusGoogleDirections();
     $('trafficBusDetail').replaceChildren(node('div', 'traffic-bus-detail-empty',
       'バス停または路線を選択すると、詳細情報を表示します。'));
   }
