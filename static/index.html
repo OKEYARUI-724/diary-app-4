@@ -16079,6 +16079,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     }
   }
   function showBusRoute(item) {
+    busMap?.closePopup();
     busSelectedId = item.id;
     busSelectedGroup = null;
     clearBusRoute();
@@ -16367,8 +16368,24 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
   for (const button of page.querySelectorAll('.traffic-mode'))
     button.addEventListener('click', () => selectMode(button.dataset.mode));
   $('trafficBusSearch').addEventListener('input', renderBusList);
+  // A category change invalidates the previous stop/route selection, not the
+  // downloaded area data. Clear both the Leaflet popup and route overlay so
+  // switching from a bus stop to a route tab cannot leave stale map labels.
+  function clearBusSelectionOnTabChange() {
+    clearBusRoute(); // aborts any in-flight route geometry request as well
+    busMap?.closePopup();
+    busSelectedId = null;
+    busSelectedGroup = null;
+    highlightBusMarker();
+    $('trafficBusDetail').replaceChildren(node('div', 'traffic-bus-detail-empty',
+      'バス停または路線を選択すると、詳細情報を表示します。'));
+  }
   for (const button of page.querySelectorAll('[data-bus-kind]')) button.addEventListener('click', () => {
-    busKind = button.dataset.busKind;
+    const nextKind = button.dataset.busKind;
+    if (busKind !== nextKind) {
+      clearBusSelectionOnTabChange();
+      busKind = nextKind;
+    }
     page.querySelectorAll('[data-bus-kind]').forEach(b =>
       b.setAttribute('aria-pressed', String(b.dataset.busKind === busKind)));
     renderBusList();
