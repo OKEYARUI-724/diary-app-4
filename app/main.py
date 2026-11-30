@@ -3669,6 +3669,105 @@ def get_traffic_bus_nearby(latitude: float = Query(..., ge=24, le=46),
                 else _bus_payload('error', note=note))
 
 
+# Route discovery runs separately from stop discovery. A stops-only fallback must
+# not prevent a user from requesting routes later. Shared rate limit protects OSM.
+_BUS_ROUTES_TTL = 12 * 3600
+_bus_routes_cache = {}
+
+
+def _bus_parse_route_list(data):
+    if not isinstance(data, dict) or not isinstance(data.get('elements'), list):
+        raise ValueError('Unexpected Overpass route payload')
+    if data.get('remark'):
+        raise ValueError('Overpass reported an interrupted route query')
+    routes, seen = [], set()
+    for element in data['elements'][:800]:
+        if not isinstance(element, dict) or element.get('type') != 'relation':
+            continue
+        tags = element.get('tags') or {}
+        osm_id = element.get('id')
+        if not isinstance(tags, dict) or not isinstance(osm_id, int) or tags.get('route') != 'bus':
+            continue
+        if osm_id in seen:
+            continue
+        seen.add(osm_id)
+        routes.append({
+            'id': f'relation/{osm_id}',
+            'name': _bus_tag(tags, 'name:ja', 'name', 'ref') or '名称未登録の路線',
+            'ref': _bus_tag(tags, 'ref', max_len=55),
+            'operator': _bus_tag(tags, 'operator:ja', 'operator', 'network'),
+            'from': _bus_tag(tags, 'from'), 'to': _bus_tag(tags, 'to'),
+        })
+    routes.sort(key=lambda r: (r['ref'] or r['name'], r['name']))
+    return {'routes': routes[:250], 'partial': len(routes) > 250 or len(data['elements']) >= 800}
+
+
+@app.get('/api/traffic/bus/routes')
+def get_traffic_bus_routes(latitude: float = Query(..., ge=24, le=46),
+                           longitude: float = Query(..., ge=122, le=154)):
+    qlat, qlon = round(latitude, 2), round(longitude, 2)
+    key = (qlat, qlon)
+    now = time.monotonic()
+    with _bus_cache_lock:
+        cached = _bus_routes_cache.get(key)
+        if cached and now - cached['when'] < _BUS_ROUTES_TTL:
+            return {'state': 'ready', **cached['data'], 'cached': True}
+        today = datetime.now(timezone.utc).date().isoformat()
+        if _bus_upstream_usage['day'] != today:
+            _bus_upstream_usage.update(day=today, count=0)
+        if (_bus_upstream_usage['count'] >= _BUS_MAX_DAILY_UPSTREAM_CALLS or
+                now - _bus_upstream_usage['last'] < _BUS_MIN_INTERVAL_SECONDS):
+            return {'state': 'limited', 'routes': [], 'note':
+                    '公開APIへのアクセス間隔を制限しています。少し時間をおいて再試行してください。'}
+        query = (f'[out:json][timeout:22];relation(around:{_BUS_RADIUS_METERS},'
+                 f'{qlat:.2f},{qlon:.2f})["route"="bus"];out tags 800;')
+        last_problem = ''
+        attempted = False
+        for name, endpoint, _ in _BUS_PROVIDERS:
+            if _bus_upstream_usage['count'] >= _BUS_MAX_DAILY_UPSTREAM_CALLS:
+                break
+            if time.monotonic() < _bus_provider_cooldowns.get(name, 0):
+                continue
+            attempted = True
+            _bus_upstream_usage['count'] += 1
+            _bus_upstream_usage['last'] = time.monotonic()
+            req = _traffic_urlreq.Request(
+                endpoint,
+                data=_traffic_urlparse.urlencode({'data': query}).encode('utf-8'),
+                headers={'Accept': 'application/json',
+                         'Content-Type': 'application/x-www-form-urlencoded',
+                         'User-Agent': 'WITHLOG-Bus-Explorer/1.3 (on-demand route list)'},
+                method='POST')
+            try:
+                with _traffic_urlreq.urlopen(req, timeout=25) as response:
+                    raw = response.read(1_000_001)
+                if len(raw) > 1_000_000:
+                    raise ValueError('Route list too large')
+                parsed = _bus_parse_route_list(json.loads(raw))
+                data = {**parsed, 'updated_at': datetime.now(timezone.utc).isoformat(),
+                        'note': 'OpenStreetMapに登録されたバス路線です。時刻表・運行情報ではありません。'}
+                if len(_bus_routes_cache) >= 95:
+                    oldest = min(_bus_routes_cache, key=lambda k: _bus_routes_cache[k]['when'])
+                    del _bus_routes_cache[oldest]
+                _bus_routes_cache[key] = {'when': time.monotonic(), 'data': data}
+                return {'state': 'ready', **data, 'cached': False}
+            except _TrafficHTTPError as error:
+                last_problem = f'HTTP {error.code}'
+                _bus_provider_cooldowns[name] = time.monotonic() + _BUS_PROVIDER_COOLDOWN_SECONDS
+                print(f'[TRAFFIC BUS ROUTES] {name}: {last_problem}', flush=True)
+                if error.code == 400:
+                    break
+            except (_TrafficURLError, ValueError, TimeoutError, OSError, json.JSONDecodeError) as error:
+                last_problem = type(error).__name__
+                _bus_provider_cooldowns[name] = time.monotonic() + _BUS_PROVIDER_COOLDOWN_SECONDS
+                print(f'[TRAFFIC BUS ROUTES] {name}: {last_problem}', flush=True)
+        if not attempted:
+            return {'state': 'limited', 'routes': [],
+                    'note': 'データ提供元の再試行待機中です。約90秒後に再度お試しください。'}
+        return {'state': 'error', 'routes': [],
+                'note': f'路線の取得に失敗しました（{last_problem}）。時間をおいて再試行してください。'}
+
+
 # TRAFFIC / BUS STEP 3: fetch only the selected OSM bus route geometry.
 # Never connect disjoint ways into a fabricated straight line.
 _BUS_ROUTE_TTL = 12 * 3600

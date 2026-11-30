@@ -7213,6 +7213,10 @@ html body #appView #withlogFeedTabBar #tabMemoryMap:focus-visible {
               <button type="button" data-bus-kind="stop" aria-pressed="true">バス停</button>
               <button type="button" data-bus-kind="route" aria-pressed="false">路線</button>
             </div>
+            <div id="trafficBusRoutesFetch" class="traffic-bus-routes-fetch" hidden>
+              <button type="button" id="trafficBusRoutesLoad">路線を取得</button>
+              <p id="trafficBusRoutesStatus" role="status" aria-live="polite">バス停とは別に路線一覧を取得できます。</p>
+            </div>
             <div id="trafficBusList" class="traffic-bus-list" aria-live="polite"><p class="traffic-bus-list-note">検索すると、付近のバス停と登録済み路線が表示されます。</p></div>
           </div>
         </div>
@@ -15393,6 +15397,13 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
 #trafficPage .traffic-bus-group-back{margin:8px 0 0;padding:10px 13px!important;border-radius:12px!important;background:var(--wl-chip)!important;color:var(--wl-ink)!important;border:1px solid var(--wl-border)!important;font-size:11px;font-weight:800}
 @media(max-width:640px){#trafficPage .traffic-bus-stop-fields,#trafficPage .traffic-bus-platforms{grid-template-columns:1fr}}
 </style>
+<style id="withlog-bus-independent-route-fetch">
+#trafficPage .traffic-bus-routes-fetch{margin:10px 16px 4px;padding:12px;border:1px solid rgba(224,119,56,.25);border-radius:14px;background:rgba(224,119,56,.065)}
+#trafficPage .traffic-bus-routes-fetch[hidden]{display:none!important}
+#trafficPage #trafficBusRoutesLoad{padding:10px 16px!important;background:#b96c3e!important;color:#fff!important;border:0!important;border-radius:12px!important;font-size:12px;font-weight:800}
+#trafficPage #trafficBusRoutesLoad:disabled{opacity:.55;cursor:wait}
+#trafficPage #trafficBusRoutesStatus{margin-top:7px;color:var(--wl-muted);font-size:11px;line-height:1.55}
+</style>
 <style id="withlog-bus-route-step3">
 #trafficPage .traffic-bus-route-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:12px}
 #trafficPage .traffic-bus-route-btn{border-radius:12px!important;border:1px solid rgba(224,119,56,.6)!important;background:rgba(224,119,56,.17)!important;color:var(--wl-ink)!important;padding:10px 14px!important;font-size:11px;font-weight:850}
@@ -15505,6 +15516,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
   let busStops = [], busRoutes = [], busState = 'idle', busUpdated = null;
   let busLoading = false, busLoaded = false, busPartial = false, busKind = 'stop', busSearchedCenter = null;
   let busSelectedId = null, busRequestId = 0, busController = null;
+  let busRoutesLoading = false, busRoutesState = 'idle', busRoutesRequestId = 0, busRoutesController = null;
   const busMarkerById = new Map();
   const DEFAULT_BUS_CENTER = [35.6812, 139.7671];
   const busNorm = value => String(value || '').toLocaleLowerCase();
@@ -15781,8 +15793,63 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     highlightBusMarker();
     renderBusList();
   }
+  function updateBusRoutesFetch() {
+    const panel = $('trafficBusRoutesFetch');
+    panel.hidden = busKind !== 'route';
+    const button = $('trafficBusRoutesLoad');
+    button.disabled = busRoutesLoading || !busLoaded;
+    button.textContent = busRoutesLoading ? '路線を取得中…' :
+      busRoutes.length ? '路線を再取得' : '路線を取得';
+    const status = $('trafficBusRoutesStatus');
+    if (busRoutesLoading) status.textContent = '選択した検索エリアの路線情報を取得中です…';
+    else if (!busLoaded) status.textContent = '先に「このエリアを検索」で検索範囲を指定してください。';
+    else if (busRoutesState === 'error' || busRoutesState === 'limited') {
+      // Last error is kept visible instead of silently claiming no routes exist.
+      status.textContent = busRoutesLastMessage || '路線を取得できませんでした。再度お試しください。';
+    } else if (busRoutes.length) status.textContent = `${busRoutes.length}件の路線があります。選択すると地図に経路を表示できます。`;
+    else status.textContent = 'バス停とは別に路線一覧を取得できます。';
+  }
+  let busRoutesLastMessage = '';
+  async function loadBusRoutes() {
+    if (busRoutesLoading || !busLoaded || mode !== 'bus' || !isOpen() || !busSearchedCenter) return;
+    busRoutesLoading = true;
+    const seq = ++busRoutesRequestId;
+    busRoutesController?.abort();
+    busRoutesController = new AbortController();
+    updateBusRoutesFetch();
+    try {
+      // Search the area last loaded for stops, not a subsequently moved map center.
+      const lat = Math.round(busSearchedCenter[0] * 100) / 100;
+      const lon = Math.round(busSearchedCenter[1] * 100) / 100;
+      const url = `/api/traffic/bus/routes?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}`;
+      const response = await fetch(url, {signal:busRoutesController.signal, cache:'no-store'});
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const data = await response.json();
+      if (seq !== busRoutesRequestId) return;
+      busRoutesState = data.state || 'error';
+      busRoutesLastMessage = data.note || '';
+      if (data.state === 'ready') {
+        busRoutes = Array.isArray(data.routes) ? data.routes : [];
+        busPartial = Boolean(data.partial);
+        busRoutesLastMessage = busRoutes.length ? `${busRoutes.length}件の路線情報を取得しました。` :
+          'この範囲のOpenStreetMap登録路線は見つかりませんでした。';
+      }
+      // Failed route requests must never clear already loaded bus stops or routes.
+      renderBusList();
+    } catch (error) {
+      if (seq !== busRoutesRequestId || error.name === 'AbortError') return;
+      busRoutesState = 'error';
+      busRoutesLastMessage = `通信エラー（${error.message || '不明'}）。時間をおいて再試行してください。`;
+    } finally {
+      if (seq === busRoutesRequestId) {
+        busRoutesLoading = false;
+        updateBusRoutesFetch();
+      }
+    }
+  }
   function renderBusList() {
     const host = $('trafficBusList');
+    updateBusRoutesFetch();
     host.replaceChildren();
     const term = busNorm($('trafficBusSearch').value.trim());
     const candidates = busKind === 'stop' ? busStopGroups : busRoutes;
@@ -15806,7 +15873,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       host.append(node('p', 'traffic-bus-list-note',
         term ? '一致する項目はありません。検索語を変えるか、地図のエリアを移動してください。' :
         busKind === 'stop' ? 'この範囲に登録されたバス停が見つかりませんでした。' :
-        busPartial && !busRoutes.length ? '今回はバス停の取得を優先しました。路線一覧は取得できていません。' :
+        !busRoutes.length && busRoutesState !== 'ready' ? '「路線を取得」ボタンから、路線だけを読み込めます。' :
         'この範囲の路線データは未登録の可能性があります。実際に路線が存在しないことを意味しません。'));
       return;
     }
@@ -15834,6 +15901,11 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       return;
     }
     busLoading = true;
+    busRoutesRequestId++;
+    busRoutesController?.abort();
+    busRoutesLoading = false;
+    busRoutesState = 'idle';
+    busRoutesLastMessage = '';
     clearBusRoute();
     const seq = ++busRequestId;
     busController?.abort();
@@ -15855,6 +15927,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       busState = result.state || 'error';
       busStops = Array.isArray(result.stops) ? result.stops : [];
       busRoutes = Array.isArray(result.routes) ? result.routes : [];
+      busRoutesState = busRoutes.length ? 'ready' : 'idle';
       busUpdated = result.updated_at || null;
       busSearchedCenter = result.center && Number.isFinite(result.center.lat) && Number.isFinite(result.center.lon)
         ? [result.center.lat, result.center.lon] : [center.lat, center.lng];
@@ -15962,6 +16035,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     renderBusList();
   });
   $('trafficBusLoad').addEventListener('click', () => void loadBus());
+  $('trafficBusRoutesLoad').addEventListener('click', () => void loadBusRoutes());
   $('trafficBusArea').addEventListener('change', event => {
     if (event.target.value === 'custom' || !ensureBusMap()) return;
     const point = event.target.value.split(',').map(Number);
