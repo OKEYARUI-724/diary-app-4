@@ -3778,56 +3778,52 @@ _bus_route_usage = {'day': None, 'count': 0, 'last': 0.0}
 
 
 def _bus_route_geometry(payload, relation_id):
+    """Read Overpass 'relation(id);out geom;' without inventing road connections."""
     elements = payload.get('elements') if isinstance(payload, dict) else None
-    if not isinstance(elements, list) or (payload.get('remark') and not elements):
-        raise ValueError('Invalid route response')
-    relation = next((e for e in elements if e.get('type') == 'relation' and e.get('id') == relation_id), None)
+    if not isinstance(elements, list):
+        raise ValueError('Invalid Overpass relation response')
+    relation = next((e for e in elements if isinstance(e, dict) and
+                     e.get('type') == 'relation' and e.get('id') == relation_id), None)
     if not relation:
-        return {'segments': [], 'reason': '指定した路線が見つかりません。'}
-    way_ids = {m.get('ref') for m in relation.get('members', [])
-               if isinstance(m, dict) and m.get('type') == 'way' and
-               m.get('role', '') not in ('platform', 'stop', 'platform_entry_only', 'platform_exit_only')}
-    # Stop positions come from relation members (not guessed from unordered road ways).
+        return {'segments': [], 'stops': [], 'partial': False,
+                'reason': '路線の登録情報が見つかりませんでした。'}
     nodes = {e.get('id'): e for e in elements if isinstance(e, dict) and e.get('type') == 'node'}
-    stops = []
+    ways = {e.get('id'): e for e in elements if isinstance(e, dict) and e.get('type') == 'way'}
+    segments, stops, count = [], [], 0
     for member in relation.get('members', []):
-        if not isinstance(member, dict) or member.get('type') != 'node':
+        if not isinstance(member, dict):
             continue
+        kind = member.get('type')
         role = str(member.get('role', '')).lower()
-        if 'stop' not in role and 'platform' not in role:
-            continue
-        point = nodes.get(member.get('ref'))
-        if not point:
-            continue
-        try:
-            lat, lon = float(point['lat']), float(point['lon'])
-        except (KeyError, TypeError, ValueError):
-            continue
-        if 24 <= lat <= 46 and 122 <= lon <= 154:
-            if not stops or (stops[-1]['lat'], stops[-1]['lon']) != (lat, lon):
-                stops.append({'lat': round(lat, 6), 'lon': round(lon, 6),
-                              'name': str((point.get('tags') or {}).get('name', ''))[:100]})
-    segments = []
-    point_count = 0
-    for element in elements:
-        if element.get('type') != 'way' or element.get('id') not in way_ids:
-            continue
-        points = []
-        for point in element.get('geometry', []):
+        if kind == 'way' and role not in ('platform', 'stop', 'platform_entry_only', 'platform_exit_only'):
+            geometry = member.get('geometry') or ways.get(member.get('ref'), {}).get('geometry') or []
+            points = []
+            for point in geometry:
+                try:
+                    lat, lon = float(point['lat']), float(point['lon'])
+                except (TypeError, ValueError, KeyError):
+                    continue
+                if _bus_math.isfinite(lat) and _bus_math.isfinite(lon) and 24 <= lat <= 46 and 122 <= lon <= 154:
+                    points.append([round(lat, 6), round(lon, 6)])
+            if len(points) >= 2:
+                segments.append(points)
+                count += len(points)
+        elif kind == 'node' and ('stop' in role or 'platform' in role):
+            point = member if 'lat' in member else nodes.get(member.get('ref'), {})
             try:
                 lat, lon = float(point['lat']), float(point['lon'])
-            except (KeyError, ValueError, TypeError):
+            except (TypeError, ValueError, KeyError):
                 continue
-            if not (_bus_math.isfinite(lat) and _bus_math.isfinite(lon) and 24 <= lat <= 46 and 122 <= lon <= 154):
-                continue
-            points.append([round(lat, 6), round(lon, 6)])
-        if len(points) > 1:
-            segments.append(points)
-            point_count += len(points)
-        if len(segments) >= 350 or point_count >= 12000:
+            if 24 <= lat <= 46 and 122 <= lon <= 154:
+                tags = point.get('tags') or nodes.get(member.get('ref'), {}).get('tags') or {}
+                if not stops or (stops[-1]['lat'], stops[-1]['lon']) != (round(lat, 6), round(lon, 6)):
+                    stops.append({'lat': round(lat, 6), 'lon': round(lon, 6),
+                                  'name': str(tags.get('name', ''))[:100]})
+        if len(segments) >= 350 or count >= 12000:
             break
-    return {'segments': segments, 'stops': stops[:250], 'partial': len(segments) >= 350 or point_count >= 12000,
-            'reason': '' if segments else 'この路線には地図上で描ける道路形状が登録されていません。'}
+    return {'segments': segments, 'stops': stops[:250],
+            'partial': len(segments) >= 350 or count >= 12000,
+            'reason': '' if segments else 'この路線には描画できる道路形状が登録されていません。'}
 
 
 @app.get('/api/traffic/bus/route/{relation_id}')
@@ -3848,30 +3844,37 @@ def get_traffic_bus_route(relation_id: int):
                     'note': '公開APIへのアクセスを制限しています。少し時間を置いて再度お試しください。'}
         _bus_route_usage['last'] = now
         _bus_route_usage['count'] += 1
-        query = (f'[out:json][timeout:22];relation({relation_id});out body;node(r);out body;way(r);out geom;')
-        req = _traffic_urlreq.Request(
-            _BUS_PROVIDERS[0][1],
-            data=_traffic_urlparse.urlencode({'data': query}).encode('utf-8'),
-            headers={'Accept': 'application/json',
-                     'Content-Type': 'application/x-www-form-urlencoded',
-                     'User-Agent': 'WITHLOG-Bus-Explorer/1.2 (on-demand selected OSM route)'},
-            method='POST')
-        try:
-            with _traffic_urlreq.urlopen(req, timeout=26) as response:
-                raw = response.read(5_000_001)
-            if len(raw) > 5_000_000:
-                raise ValueError('Route response is too large')
-            parsed = _bus_route_geometry(json.loads(raw), relation_id)
-            record = {**parsed, 'note': parsed.pop('reason', ''),
-                      'source': 'OpenStreetMap / Overpass API',
-                      'updated_at': datetime.now(timezone.utc).isoformat()}
-            if len(_bus_route_cache) >= 120:
-                oldest = min(_bus_route_cache, key=lambda k: _bus_route_cache[k]['when'])
-                del _bus_route_cache[oldest]
-            _bus_route_cache[relation_id] = {'data': record, 'when': time.monotonic()}
-            return {**record, 'state': 'ready', 'cached': False}
-        except (_TrafficHTTPError, _TrafficURLError, ValueError, TimeoutError, OSError,
-                json.JSONDecodeError) as exc:
-            print(f'[TRAFFIC BUS ROUTE] {type(exc).__name__}: {exc}', flush=True)
-            return {'state': 'error', 'segments': [],
-                    'note': '路線形状を取得できませんでした。少し時間を置いて再試行してください。'}
+        # Request only the selected relation. out geom includes member-way geometries.
+        query = f'[out:json][timeout:25];relation({relation_id});out geom;'
+        last_problem = ''
+        for provider, endpoint, _ in _BUS_PROVIDERS:
+            if time.monotonic() < _bus_provider_cooldowns.get(provider, 0):
+                continue
+            req = _traffic_urlreq.Request(
+                endpoint,
+                data=_traffic_urlparse.urlencode({'data': query}).encode('utf-8'),
+                headers={'Accept': 'application/json',
+                         'Content-Type': 'application/x-www-form-urlencoded',
+                         'User-Agent': 'WITHLOG-Bus-Explorer/1.5 (on-demand route geometry)'},
+                method='POST')
+            try:
+                with _traffic_urlreq.urlopen(req, timeout=29) as response:
+                    raw = response.read(8_000_001)
+                if len(raw) > 8_000_000:
+                    raise ValueError('Route geometry too large')
+                parsed = _bus_route_geometry(json.loads(raw), relation_id)
+                record = {**parsed, 'note': parsed.pop('reason', ''),
+                          'source': 'OpenStreetMap / Overpass API',
+                          'updated_at': datetime.now(timezone.utc).isoformat()}
+                if len(_bus_route_cache) >= 120:
+                    oldest = min(_bus_route_cache, key=lambda k: _bus_route_cache[k]['when'])
+                    del _bus_route_cache[oldest]
+                _bus_route_cache[relation_id] = {'data': record, 'when': time.monotonic()}
+                return {**record, 'state': 'ready', 'cached': False}
+            except (_TrafficHTTPError, _TrafficURLError, ValueError, TimeoutError,
+                    OSError, json.JSONDecodeError) as exc:
+                last_problem = f'HTTP {exc.code}' if isinstance(exc, _TrafficHTTPError) else type(exc).__name__
+                _bus_provider_cooldowns[provider] = time.monotonic() + _BUS_PROVIDER_COOLDOWN_SECONDS
+                print(f'[TRAFFIC BUS ROUTE] {provider}: {last_problem}: {exc}', flush=True)
+        return {'state': 'error', 'segments': [],
+                'note': f'路線形状を取得できませんでした（{last_problem or "提供元が利用できません"}）。再度お試しください。'}

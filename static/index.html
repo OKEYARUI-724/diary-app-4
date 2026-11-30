@@ -6938,6 +6938,12 @@ html body #appView #withlogFeedTabBar #tabMemoryMap:focus-visible {
   html body #appView #withlogFeedTabBar #tabMemoryMap {min-height:38px!important;padding:9px 12px!important;border-radius:999px!important;font-size:10px!important;}
 }
 </style>
+<style id="withlog-bus-route-map-status-v2">
+#trafficPage .traffic-bus-map-status{padding:11px 15px;color:#f9ece2;background:#3b291f;border-top:1px solid #8b5638;font-size:12px;font-weight:700;line-height:1.6}
+#trafficPage .traffic-bus-map-status[data-kind="ready"]{color:#ffe7ca;border-color:#e98240}
+#trafficPage .traffic-bus-map-status[data-kind="error"]{color:#ffb5ae;background:#352320;border-color:#b75b4a}
+#trafficPage .traffic-bus-map-status[hidden]{display:none!important}
+</style>
 </head>
 <body class="selection:bg-slate-900 selection:text-white">
 
@@ -7203,8 +7209,9 @@ html body #appView #withlogFeedTabBar #tabMemoryMap:focus-visible {
           <div class="traffic-bus-map-wrap">
             <div class="traffic-bus-map-top"><strong>BUS STOP MAP</strong><span>検索範囲 約2.2 km</span></div>
             <div id="trafficBusMap" role="application" aria-label="バス停と選択したバス路線の登録形状が表示される地図"></div>
+            <div id="trafficBusMapStatus" class="traffic-bus-map-status" role="status" aria-live="polite" hidden></div>
             <div id="trafficBusRouteLegend" class="traffic-bus-route-key" hidden>オレンジ線：選択した路線のOSM登録形状</div>
-            <p class="traffic-bus-map-note">丸いピンでバス停を確認。右側の「路線」から選び「地図に路線を表示」で登録形状を描画します。</p>
+            <p class="traffic-bus-map-note">右側で路線を選ぶと、登録されている走行経路を地図に表示します。</p>
           </div>
           <div class="traffic-bus-results">
             <div class="traffic-bus-result-heading"><strong>NEARBY TRANSIT</strong><span id="trafficBusCount">未検索</span></div>
@@ -15574,12 +15581,20 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       fillColor: id === busSelectedId ? '#33302f' : '#e17d3b',
     });
   }
+  function busRouteMapStatus(message, kind = 'loading') {
+    const el = $('trafficBusMapStatus');
+    if (!el) return;
+    el.hidden = !message;
+    el.textContent = message || '';
+    el.dataset.kind = kind;
+  }
   function clearBusRoute() {
     busRouteSequence++;
     busRouteController?.abort();
     busRouteController = null;
     busRouteDisplayedId = null;
     busRouteLayer?.clearLayers();
+    busRouteMapStatus('');
     const key = $('trafficBusRouteLegend');
     if (key) key.hidden = true;
   }
@@ -15590,6 +15605,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     const relationId = item.id.split('/')[1];
     trigger.disabled = true;
     status.textContent = '選択した路線の地図形状を取得しています…';
+    busRouteMapStatus('走行経路を読み込んでいます…');
     busRouteController = new AbortController();
     try {
       let data = busRouteGeometryCache.get(item.id);
@@ -15604,7 +15620,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
         }
       }
       if (sequence !== busRouteSequence || !isOpen() || mode !== 'bus') return;
-      if (data.state !== 'ready') {status.textContent = data.note || '路線形状を取得できませんでした。';return;}
+      if (data.state !== 'ready') {status.textContent = data.note || '路線形状を取得できませんでした。';busRouteMapStatus(status.textContent,'error');return;}
       let segments = 0;
       for (const coordinates of data.segments || []) {
         if (!Array.isArray(coordinates) || coordinates.length < 2) continue;
@@ -15615,8 +15631,9 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
           lineCap:'round', lineJoin:'round', interactive:false}).addTo(busRouteLayer);
         segments++;
       }
-      if (!segments) {status.textContent = data.note || 'この路線には描画可能な道路形状が登録されていません。';return;}
+      if (!segments) {status.textContent = data.note || 'この路線には描画可能な道路形状が登録されていません。';busRouteMapStatus(status.textContent,'error');return;}
       busRouteDisplayedId = item.id;
+      busRouteMapStatus(`${item.from || '起点未登録'} → ${item.to || '終点未登録'} ／ 登録経路 ${segments}区間`, 'ready');
       // Pin true stop coordinates when they are explicitly present in the route relation.
       // Never infer terminal positions from unordered route geometry.
       const stops = Array.isArray(data.stops) ? data.stops : [];
@@ -15638,7 +15655,8 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       status.textContent = `${segments}区間の登録形状を表示中。${stops.length >= 2 ? '起終点ラベルは路線に登録された停留所位置を参考にしています。' : '起終点の正確な位置は未登録のため、線だけを表示します。'} 実際の走行経路・停車順は保証されません。${data.partial ? '（一部のみ）' : ''}`;
     } catch (error) {
       if (sequence === busRouteSequence && error.name !== 'AbortError')
-        status.textContent = '路線形状の通信に失敗しました。もう一度お試しください。';
+        {status.textContent = '路線形状の通信に失敗しました。もう一度お試しください。';
+         busRouteMapStatus(status.textContent,'error');}
     } finally {
       if (sequence === busRouteSequence) trigger.disabled = false;
     }
