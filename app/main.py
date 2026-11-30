@@ -3667,3 +3667,92 @@ def get_traffic_bus_nearby(latitude: float = Query(..., ge=24, le=46),
                 '。時間をおいて再検索してください。')
         return (_bus_payload('stale', cached, note) if cached
                 else _bus_payload('error', note=note))
+
+
+# TRAFFIC / BUS STEP 3: fetch only the selected OSM bus route geometry.
+# Never connect disjoint ways into a fabricated straight line.
+_BUS_ROUTE_TTL = 12 * 3600
+_BUS_ROUTE_DAILY_LIMIT = 55
+_BUS_ROUTE_MIN_INTERVAL = 5
+_bus_route_cache = {}
+_bus_route_usage = {'day': None, 'count': 0, 'last': 0.0}
+
+
+def _bus_route_geometry(payload, relation_id):
+    elements = payload.get('elements') if isinstance(payload, dict) else None
+    if not isinstance(elements, list) or (payload.get('remark') and not elements):
+        raise ValueError('Invalid route response')
+    relation = next((e for e in elements if e.get('type') == 'relation' and e.get('id') == relation_id), None)
+    if not relation:
+        return {'segments': [], 'reason': '指定した路線が見つかりません。'}
+    way_ids = {m.get('ref') for m in relation.get('members', [])
+               if isinstance(m, dict) and m.get('type') == 'way' and
+               m.get('role', '') not in ('platform', 'stop', 'platform_entry_only', 'platform_exit_only')}
+    segments = []
+    point_count = 0
+    for element in elements:
+        if element.get('type') != 'way' or element.get('id') not in way_ids:
+            continue
+        points = []
+        for point in element.get('geometry', []):
+            try:
+                lat, lon = float(point['lat']), float(point['lon'])
+            except (KeyError, ValueError, TypeError):
+                continue
+            if not (_bus_math.isfinite(lat) and _bus_math.isfinite(lon) and 24 <= lat <= 46 and 122 <= lon <= 154):
+                continue
+            points.append([round(lat, 6), round(lon, 6)])
+        if len(points) > 1:
+            segments.append(points)
+            point_count += len(points)
+        if len(segments) >= 350 or point_count >= 12000:
+            break
+    return {'segments': segments, 'partial': len(segments) >= 350 or point_count >= 12000,
+            'reason': '' if segments else 'この路線には地図上で描ける道路形状が登録されていません。'}
+
+
+@app.get('/api/traffic/bus/route/{relation_id}')
+def get_traffic_bus_route(relation_id: int):
+    if not 1 <= relation_id <= 10_000_000_000_000:
+        raise HTTPException(status_code=422, detail='路線IDが正しくありません。')
+    now = time.monotonic()
+    with _bus_cache_lock:
+        cached = _bus_route_cache.get(relation_id)
+        if cached and now - cached['when'] < _BUS_ROUTE_TTL:
+            return {**cached['data'], 'state': 'ready', 'cached': True}
+        today = datetime.now(timezone.utc).date().isoformat()
+        if _bus_route_usage['day'] != today:
+            _bus_route_usage.update(day=today, count=0)
+        if (_bus_route_usage['count'] >= _BUS_ROUTE_DAILY_LIMIT or
+                now - _bus_route_usage['last'] < _BUS_ROUTE_MIN_INTERVAL):
+            return {'state': 'limited', 'segments': [],
+                    'note': '公開APIへのアクセスを制限しています。少し時間を置いて再度お試しください。'}
+        _bus_route_usage['last'] = now
+        _bus_route_usage['count'] += 1
+        query = (f'[out:json][timeout:22];relation({relation_id});out body;way(r);out geom;')
+        req = _traffic_urlreq.Request(
+            _BUS_PROVIDERS[0][1],
+            data=_traffic_urlparse.urlencode({'data': query}).encode('utf-8'),
+            headers={'Accept': 'application/json',
+                     'Content-Type': 'application/x-www-form-urlencoded',
+                     'User-Agent': 'WITHLOG-Bus-Explorer/1.2 (on-demand selected OSM route)'},
+            method='POST')
+        try:
+            with _traffic_urlreq.urlopen(req, timeout=26) as response:
+                raw = response.read(5_000_001)
+            if len(raw) > 5_000_000:
+                raise ValueError('Route response is too large')
+            parsed = _bus_route_geometry(json.loads(raw), relation_id)
+            record = {**parsed, 'note': parsed.pop('reason', ''),
+                      'source': 'OpenStreetMap / Overpass API',
+                      'updated_at': datetime.now(timezone.utc).isoformat()}
+            if len(_bus_route_cache) >= 120:
+                oldest = min(_bus_route_cache, key=lambda k: _bus_route_cache[k]['when'])
+                del _bus_route_cache[oldest]
+            _bus_route_cache[relation_id] = {'data': record, 'when': time.monotonic()}
+            return {**record, 'state': 'ready', 'cached': False}
+        except (_TrafficHTTPError, _TrafficURLError, ValueError, TimeoutError, OSError,
+                json.JSONDecodeError) as exc:
+            print(f'[TRAFFIC BUS ROUTE] {type(exc).__name__}: {exc}', flush=True)
+            return {'state': 'error', 'segments': [],
+                    'note': '路線形状を取得できませんでした。少し時間を置いて再試行してください。'}
