@@ -15732,7 +15732,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
   function attachBusRouteActions(item, host) {
     if (item.official_only) {
       const note = node('p','traffic-bus-route-status',
-        '公式路線の案内があります。道路の経路座標は未取得ですが、上の「路線情報・公式案内」から路線・時刻表を確認できます。');
+        item.official_note || '公式路線の案内があります。道路の経路座標は未取得ですが、上の「路線情報・公式案内」から路線・時刻表を確認できます。');
       const link = node('a','traffic-bus-detail-link','公式時刻表・乗り場案内を開く ↗');
       if (item.official_url && /^https:\/\//.test(item.official_url)) {
         link.href = item.official_url;
@@ -15936,7 +15936,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       const found = busAirportLoaded ? busAirportRoutes : busRoutes.filter(busIsAirport);
       status.textContent = `${found.length}件の空港連絡候補。全国の選択エリア／現在地で検索できます。公式案内のみの路線には経路線がありません。`;
     } else if (busKind === 'intercity') {
-      status.textContent = `${busIntercityRoutes.length}件の高速・都市間候補。OSMに未登録の事業者や系統は下の公式情報検索も利用してください。`;
+      status.textContent = `${busIntercityRoutes.length}件の高速・都市間候補（OSMと公式路線案内）。地図線のない路線も公式情報を確認できます。掲載情報は現在の運行を保証しません。`;
     } else if (busRoutes.length) status.textContent = `${busRoutes.length}件の登録路線があります。OSM登録路線は地図に経路を表示できます。`;
     else status.textContent = 'バス停とは別に路線一覧を取得できます。';
   }
@@ -15993,7 +15993,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       [item.name,item.ref,item.from,item.to,item.operator].join(' '));
   }
   function busIsIntercity(item) {
-    return item.category === 'intercity' || /高速|都市間|長距離|特急|急行|高速バス|express|intercity|coach|highway/i.test([item.name,item.ref,item.operator].join(' '));
+    return item.category === 'intercity' || /高速|都市間|長距離|特急.{0,8}号|高速バス|intercity|coach|highway|expressway/i.test([item.name,item.ref,item.from,item.to].join(' '));
   }
   function busExternalSearch() {
     const select = $('trafficBusArea');
@@ -16048,7 +16048,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       if (busKind === 'stop') {
         const operators = stopOperatorNames(item.stops);
         caption = `${item.stops.length}地点 ／ ${operators.length ? busShortNames(operators,3) : '事業者未登録'} ／ 約${item.distance_m}m`;
-      } else caption = [item.official_only ? '公式案内・地図線なし' : '', item.ref ? `系統 ${item.ref}` : '', item.operator,
+      } else caption = [item.official_only ? '公式路線案内・地図線なし' : '', item.ref ? `系統 ${item.ref}` : '', item.operator,
         item.from && item.to ? `${item.from} → ${item.to}` : ''].filter(Boolean).join(' ／ ') || '路線情報';
       btn.append(node('strong', '', item.name),node('small', '', caption));
       btn.addEventListener('click', () => busKind === 'stop' ?

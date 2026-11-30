@@ -3725,6 +3725,69 @@ def _bus_merge_official_routes(routes, lat, lon):
     return official + list(routes)
 
 
+# Official operator directory entries are reference links, not GTFS feeds or proof
+# of operation on a given day. Keep them separate from OSM route geometry.
+_BUS_INTERCITY_OFFICIAL_HUBS = (
+    (43.0687, 141.3508, 19000, '札幌駅周辺', (
+        ('高速いわない号', '岩内', 'https://www.chuo-bus.co.jp/highway/index.cgi?n=27&o=1&ope=det&t=21'),
+        ('高速おたる号', '小樽', 'https://www.chuo-bus.co.jp/highway/'),
+        ('高速よいち号', '余市', 'https://www.chuo-bus.co.jp/highway/'),
+        ('高速ニセコ号', 'ニセコ', 'https://www.chuo-bus.co.jp/highway/'),
+        ('高速あさひかわ号', '旭川', 'https://www.chuo-bus.co.jp/highway/'),
+        ('高速ふらの号', '富良野', 'https://www.chuo-bus.co.jp/highway/'),
+        ('高速なよろ号', '名寄', 'https://www.chuo-bus.co.jp/highway/'),
+        ('高速たきかわ号', '滝川', 'https://www.chuo-bus.co.jp/highway/'),
+        ('高速いわみざわ号', '岩見沢', 'https://www.chuo-bus.co.jp/highway/'),
+        ('高速みかさ号', '三笠', 'https://www.chuo-bus.co.jp/highway/'),
+        ('高速くりやま号', '栗山', 'https://www.chuo-bus.co.jp/highway/'),
+        ('高速とまこまい号', '苫小牧', 'https://www.chuo-bus.co.jp/highway/'),
+        ('高速るもい号', '留萌', 'https://www.chuo-bus.co.jp/highway/'),
+        ('高速はこだて号', '函館', 'https://www.chuo-bus.co.jp/highway/'),
+        ('スターライト釧路号', '釧路', 'https://www.chuo-bus.co.jp/highway/'),
+        ('ポテトライナー', '帯広', 'https://www.chuo-bus.co.jp/highway/'),
+        ('ドリーミントオホーツク号', '北見・網走', 'https://www.chuo-bus.co.jp/highway/'),
+        ('流氷もんべつ号', '紋別', 'https://www.chuo-bus.co.jp/highway/'),
+        ('高速えんがる号', '遠軽', 'https://www.chuo-bus.co.jp/highway/'),
+    )),
+)
+
+
+def _bus_official_intercity_routes(lat, lon):
+    results = []
+    for hub_lat, hub_lon, radius, origin, entries in _BUS_INTERCITY_OFFICIAL_HUBS:
+        if _bus_distance_m(lat, lon, hub_lat, hub_lon) > radius:
+            continue
+        for idx, (name, destination, url) in enumerate(entries):
+            results.append({
+                'id': f'official/intercity-sapporo-{idx}', 'name': name,
+                'ref': '高速・都市間', 'operator': '北海道中央バスほか',
+                'from': origin, 'to': destination, 'official_url': url,
+                'official_only': True, 'category': 'intercity',
+                'official_note': '事業者の公式路線案内に掲載された路線です。現在の運行・停留所・時刻は公式サイトで確認してください。',
+            })
+    return results
+
+
+def _bus_is_intercity_route(route):
+    if route.get('category') == 'intercity':
+        return True
+    import re as _re
+    # "急行" alone is often a regular city bus, not a highway service.
+    wording = ' '.join(str(route.get(key) or '') for key in ('name', 'ref', 'from', 'to'))
+    return bool(_re.search(r'高速|都市間|長距離|高速バス|highway|intercity|\bcoach\b|\bexpressway\b|特急(?:バス|\S*号)', wording, _re.I))
+
+
+def _bus_merge_intercity_routes(osm_routes, lat, lon):
+    official = _bus_official_intercity_routes(lat, lon)
+    osm = [route for route in osm_routes if _bus_is_intercity_route(route)]
+    # Prefer an OSM relation with drawable geometry for a route named the same
+    # as a curated official entry; otherwise keep the official link.
+    def normalized(name):
+        return re.sub(r'[\s\u3000・()（）]+', '', str(name or '')).lower()
+    osm_names = {normalized(route.get('name')) for route in osm}
+    return [route for route in official if normalized(route['name']) not in osm_names] + osm
+
+
 def _bus_parse_route_list(data):
     if not isinstance(data, dict) or not isinstance(data.get('elements'), list):
         raise ValueError('Unexpected Overpass route payload')
@@ -3769,7 +3832,7 @@ def get_traffic_bus_routes(latitude: float = Query(..., ge=24, le=46),
             _bus_upstream_usage.update(day=today, count=0)
         if (_bus_upstream_usage['count'] >= _BUS_MAX_DAILY_UPSTREAM_CALLS or
                 now - _bus_upstream_usage['last'] < _BUS_MIN_INTERVAL_SECONDS):
-            official = _bus_official_airport_routes(qlat, qlon) if category != 'intercity' else []
+            official = (_bus_official_intercity_routes(qlat, qlon) if category == 'intercity' else _bus_official_airport_routes(qlat, qlon))
             if official:
                 return {'state': 'ready', 'routes': official, 'partial': True,
                         'note': 'APIの再取得制限中です。確認済み公式案内を表示しています（地図線なし）。'}
@@ -3791,7 +3854,7 @@ def get_traffic_bus_routes(latitude: float = Query(..., ge=24, le=46),
             # radius. Fetch only matching *tags*, never all long-distance geometry.
             # OSM coverage is incomplete; a zero-result response is not proof
             # that no scheduled bus services operate in the region.
-            words = '高速|都市間|長距離|特急|急行|空港|highway|express|intercity|coach|limousine'
+            words = '高速|都市間|長距離|高速バス|highway|intercity|coach|expressway|特急.*号'
             query = (f'[out:json][timeout:24];('
                      f'relation(around:12000,{qlat:.2f},{qlon:.2f})["route"="coach"];'
                      f'relation(around:12000,{qlat:.2f},{qlon:.2f})["route"="bus"]'
@@ -3828,10 +3891,10 @@ def get_traffic_bus_routes(latitude: float = Query(..., ge=24, le=46),
                     raise ValueError('Route list too large')
                 parsed = _bus_parse_route_list(json.loads(raw))
                 data = {**parsed,
-                        'routes': (_bus_merge_official_routes(parsed['routes'], qlat, qlon)
-                                   if category != 'intercity' else parsed['routes']),
+                        'routes': (_bus_merge_intercity_routes(parsed['routes'], qlat, qlon)
+                                   if category == 'intercity' else _bus_merge_official_routes(parsed['routes'], qlat, qlon)),
                         'updated_at': datetime.now(timezone.utc).isoformat(),
-                        'note': 'OSM登録路線と公式案内リンク（公式案内には経路線がありません）。時刻表・運行情報ではありません。'}
+                        'note': 'OSM登録路線と公式事業者の路線案内を表示。公式案内は時刻表・現在の運行保証ではありません。'}
                 if len(_bus_routes_cache) >= 95:
                     oldest = min(_bus_routes_cache, key=lambda k: _bus_routes_cache[k]['when'])
                     del _bus_routes_cache[oldest]
@@ -3847,7 +3910,7 @@ def get_traffic_bus_routes(latitude: float = Query(..., ge=24, le=46),
                 last_problem = type(error).__name__
                 _bus_provider_cooldowns[name] = time.monotonic() + _BUS_PROVIDER_COOLDOWN_SECONDS
                 print(f'[TRAFFIC BUS ROUTES] {name}: {last_problem}', flush=True)
-        official = _bus_official_airport_routes(qlat, qlon) if category != 'intercity' else []
+        official = (_bus_official_intercity_routes(qlat, qlon) if category == 'intercity' else _bus_official_airport_routes(qlat, qlon))
         if official:
             return {'state': 'ready', 'routes': official, 'partial': True,
                     'note': 'OSM路線の取得に失敗したため、確認できる公式案内のみ表示しています。路線の地図線はありません。'}
