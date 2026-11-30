@@ -3736,7 +3736,7 @@ def _bus_parse_route_list(data):
             continue
         tags = element.get('tags') or {}
         osm_id = element.get('id')
-        if not isinstance(tags, dict) or not isinstance(osm_id, int) or tags.get('route') != 'bus':
+        if not isinstance(tags, dict) or not isinstance(osm_id, int) or tags.get('route') not in {'bus', 'coach'}:
             continue
         if osm_id in seen:
             continue
@@ -3747,6 +3747,7 @@ def _bus_parse_route_list(data):
             'ref': _bus_tag(tags, 'ref', max_len=55),
             'operator': _bus_tag(tags, 'operator:ja', 'operator', 'network'),
             'from': _bus_tag(tags, 'from'), 'to': _bus_tag(tags, 'to'),
+            'category': 'intercity' if tags.get('route') == 'coach' else 'local',
         })
     routes.sort(key=lambda r: (r['ref'] or r['name'], r['name']))
     return {'routes': routes[:250], 'partial': len(routes) > 250 or len(data['elements']) >= 800}
@@ -3755,7 +3756,7 @@ def _bus_parse_route_list(data):
 @app.get('/api/traffic/bus/routes')
 def get_traffic_bus_routes(latitude: float = Query(..., ge=24, le=46),
                            longitude: float = Query(..., ge=122, le=154),
-                           category: str = Query('all', pattern='^(all|airport)$')):
+                           category: str = Query('all', pattern='^(all|airport|intercity)$')):
     qlat, qlon = round(latitude, 2), round(longitude, 2)
     key = (qlat, qlon, category)
     now = time.monotonic()
@@ -3768,7 +3769,7 @@ def get_traffic_bus_routes(latitude: float = Query(..., ge=24, le=46),
             _bus_upstream_usage.update(day=today, count=0)
         if (_bus_upstream_usage['count'] >= _BUS_MAX_DAILY_UPSTREAM_CALLS or
                 now - _bus_upstream_usage['last'] < _BUS_MIN_INTERVAL_SECONDS):
-            official = _bus_official_airport_routes(qlat, qlon)
+            official = _bus_official_airport_routes(qlat, qlon) if category != 'intercity' else []
             if official:
                 return {'state': 'ready', 'routes': official, 'partial': True,
                         'note': 'APIの再取得制限中です。確認済み公式案内を表示しています（地図線なし）。'}
@@ -3785,9 +3786,24 @@ def get_traffic_bus_routes(latitude: float = Query(..., ge=24, le=46),
                      f'{qlat:.2f},{qlon:.2f})["route"="bus"]'
                      f'[~"^(name|from|to|via|description|network)$"~"{airport_words}",i];'
                      'out tags 260;')
+        elif category == 'intercity':
+            # Express/coach services often terminate far outside the stop-search
+            # radius. Fetch only matching *tags*, never all long-distance geometry.
+            # OSM coverage is incomplete; a zero-result response is not proof
+            # that no scheduled bus services operate in the region.
+            words = '高速|都市間|長距離|特急|急行|空港|highway|express|intercity|coach|limousine'
+            query = (f'[out:json][timeout:24];('
+                     f'relation(around:12000,{qlat:.2f},{qlon:.2f})["route"="coach"];'
+                     f'relation(around:12000,{qlat:.2f},{qlon:.2f})["route"="bus"]'
+                     f'[~"^(name|name:ja|ref|network|description|operator)$"~"{words}",i];'
+                     ');out tags 650;')
         else:
-            query = (f'[out:json][timeout:22];relation(around:{_BUS_RADIUS_METERS},'
-                     f'{qlat:.2f},{qlon:.2f})["route"="bus"];out tags 800;')
+            # Route discovery extends beyond the 2.2 km stop map: the latter
+            # stays fast while regional/local services are easier to discover.
+            query = (f'[out:json][timeout:24];('
+                     f'relation(around:5500,{qlat:.2f},{qlon:.2f})["route"="bus"];'
+                     f'relation(around:5500,{qlat:.2f},{qlon:.2f})["route"="coach"];'
+                     ');out tags 800;')
         last_problem = ''
         attempted = False
         for name, endpoint, _ in _BUS_PROVIDERS:
@@ -3812,7 +3828,8 @@ def get_traffic_bus_routes(latitude: float = Query(..., ge=24, le=46),
                     raise ValueError('Route list too large')
                 parsed = _bus_parse_route_list(json.loads(raw))
                 data = {**parsed,
-                        'routes': _bus_merge_official_routes(parsed['routes'], qlat, qlon),
+                        'routes': (_bus_merge_official_routes(parsed['routes'], qlat, qlon)
+                                   if category != 'intercity' else parsed['routes']),
                         'updated_at': datetime.now(timezone.utc).isoformat(),
                         'note': 'OSM登録路線と公式案内リンク（公式案内には経路線がありません）。時刻表・運行情報ではありません。'}
                 if len(_bus_routes_cache) >= 95:
@@ -3830,7 +3847,7 @@ def get_traffic_bus_routes(latitude: float = Query(..., ge=24, le=46),
                 last_problem = type(error).__name__
                 _bus_provider_cooldowns[name] = time.monotonic() + _BUS_PROVIDER_COOLDOWN_SECONDS
                 print(f'[TRAFFIC BUS ROUTES] {name}: {last_problem}', flush=True)
-        official = _bus_official_airport_routes(qlat, qlon)
+        official = _bus_official_airport_routes(qlat, qlon) if category != 'intercity' else []
         if official:
             return {'state': 'ready', 'routes': official, 'partial': True,
                     'note': 'OSM路線の取得に失敗したため、確認できる公式案内のみ表示しています。路線の地図線はありません。'}

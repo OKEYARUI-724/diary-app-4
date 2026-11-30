@@ -6948,6 +6948,13 @@ html body #appView #withlogFeedTabBar #tabMemoryMap:focus-visible {
 #trafficPage .traffic-bus-kind-switch{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 #trafficPage .traffic-bus-kind-switch button{min-width:0;padding:10px 4px!important;font-size:11px!important}
 </style>
+<style id="withlog-bus-regional-intercity">
+#trafficPage .traffic-bus-kind-switch{flex-wrap:wrap}
+#trafficPage .traffic-bus-kind-switch button{flex:1 1 22%;min-width:95px}
+#trafficPage .traffic-bus-directory{padding:10px 7px 15px;border-top:1px solid var(--wl-border);margin-top:4px}
+#trafficPage .traffic-bus-directory .traffic-bus-detail-link{margin:0 4px 6px}
+@media(max-width:640px){#trafficPage .traffic-bus-kind-switch button{flex-basis:44%}}
+</style>
 </head>
 <body class="selection:bg-slate-900 selection:text-white">
 
@@ -7222,7 +7229,8 @@ html body #appView #withlogFeedTabBar #tabMemoryMap:focus-visible {
             <input type="search" id="trafficBusSearch" placeholder="このエリアのバス停・路線名で検索" aria-label="バス停名・路線名・事業者を検索" autocomplete="off">
             <div class="traffic-bus-kind-switch" role="group" aria-label="検索する対象">
               <button type="button" data-bus-kind="stop" aria-pressed="true">バス停</button>
-              <button type="button" data-bus-kind="route" aria-pressed="false">路線</button>
+              <button type="button" data-bus-kind="route" aria-pressed="false">一般・地方</button>
+              <button type="button" data-bus-kind="intercity" aria-pressed="false">高速・都市間</button>
               <button type="button" data-bus-kind="airport" aria-pressed="false">空港連絡</button>
             </div>
             <div id="trafficBusRoutesFetch" class="traffic-bus-routes-fetch" hidden>
@@ -15543,6 +15551,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
   let busSelectedId = null, busRequestId = 0, busController = null;
   let busRoutesLoading = false, busRoutesState = 'idle', busRoutesRequestId = 0, busRoutesController = null;
   let busAirportRoutes = [], busAirportLoaded = false;
+  let busIntercityRoutes = [], busIntercityLoaded = false;
   const busMarkerById = new Map();
   const DEFAULT_BUS_CENTER = [35.6812, 139.7671];
   const busNorm = value => String(value || '').toLocaleLowerCase();
@@ -15915,6 +15924,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     button.disabled = busRoutesLoading || !busLoaded;
     button.textContent = busRoutesLoading ? '路線を取得中…' :
       busKind === 'airport' ? (busAirportLoaded ? '空港連絡を再検索' : '空港連絡を検索') :
+      busKind === 'intercity' ? (busIntercityLoaded ? '高速・都市間を再検索' : '高速・都市間を検索') :
       busRoutes.length ? '路線を再取得' : '路線を取得';
     const status = $('trafficBusRoutesStatus');
     if (busRoutesLoading) status.textContent = '選択した検索エリアの路線情報を取得中です…';
@@ -15925,7 +15935,9 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     } else if (busKind === 'airport') {
       const found = busAirportLoaded ? busAirportRoutes : busRoutes.filter(busIsAirport);
       status.textContent = `${found.length}件の空港連絡候補。全国の選択エリア／現在地で検索できます。公式案内のみの路線には経路線がありません。`;
-    } else if (busRoutes.length) status.textContent = `${busRoutes.length}件の路線があります。OSM登録路線は地図に経路を表示できます。`;
+    } else if (busKind === 'intercity') {
+      status.textContent = `${busIntercityRoutes.length}件の高速・都市間候補。OSMに未登録の事業者や系統は下の公式情報検索も利用してください。`;
+    } else if (busRoutes.length) status.textContent = `${busRoutes.length}件の登録路線があります。OSM登録路線は地図に経路を表示できます。`;
     else status.textContent = 'バス停とは別に路線一覧を取得できます。';
   }
   let busRoutesLastMessage = '';
@@ -15941,7 +15953,9 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       const lat = Math.round(busSearchedCenter[0] * 100) / 100;
       const lon = Math.round(busSearchedCenter[1] * 100) / 100;
       const requestedAirport = busKind === 'airport';
-      const url = `/api/traffic/bus/routes?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&category=${requestedAirport ? 'airport' : 'all'}`;
+      const requestedIntercity = busKind === 'intercity';
+      const category = requestedAirport ? 'airport' : requestedIntercity ? 'intercity' : 'all';
+      const url = `/api/traffic/bus/routes?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&category=${category}`;
       const response = await fetch(url, {signal:busRoutesController.signal, cache:'no-store'});
       if (!response.ok) throw new Error('HTTP ' + response.status);
       const data = await response.json();
@@ -15952,9 +15966,12 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
         if (requestedAirport) {
           busAirportRoutes = Array.isArray(data.routes) ? data.routes : [];
           busAirportLoaded = true;
+        } else if (requestedIntercity) {
+          busIntercityRoutes = Array.isArray(data.routes) ? data.routes : [];
+          busIntercityLoaded = true;
         } else busRoutes = Array.isArray(data.routes) ? data.routes : [];
         busPartial = Boolean(data.partial);
-        const count = requestedAirport ? busAirportRoutes.length : busRoutes.length;
+        const count = requestedAirport ? busAirportRoutes.length : requestedIntercity ? busIntercityRoutes.length : busRoutes.length;
         busRoutesLastMessage = count ? `${count}件の路線・公式案内を取得しました。` :
           'この範囲のOpenStreetMap登録路線は見つかりませんでした。';
       }
@@ -15975,13 +15992,28 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     return /空港|羽田|成田|リムジン|airport|limousine|TYO-NRT/i.test(
       [item.name,item.ref,item.from,item.to,item.operator].join(' '));
   }
+  function busIsIntercity(item) {
+    return item.category === 'intercity' || /高速|都市間|長距離|特急|急行|高速バス|express|intercity|coach|highway/i.test([item.name,item.ref,item.operator].join(' '));
+  }
+  function busExternalSearch() {
+    const select = $('trafficBusArea');
+    const area = select.value === 'custom' ? '現在地 周辺' : select.options[select.selectedIndex]?.textContent || '周辺';
+    const type = busKind === 'intercity' ? '高速バス 都市間バス' : busKind === 'airport' ? '空港連絡バス' : '路線バス';
+    const link = node('a','traffic-bus-detail-link',`${area}の${type}を外部検索 ↗`);
+    link.href = 'https://www.google.com/search?q=' + encodeURIComponent(`${area} ${type} 運行事業者 公式 路線 時刻表`);
+    link.target = '_blank'; link.rel = 'noopener noreferrer';
+    const wrap = node('div','traffic-bus-directory');
+    wrap.append(node('p','traffic-bus-list-note','OSMの登録は一部です。掲載がない路線も、事業者の公式情報で確認できます。'), link);
+    return wrap;
+  }
   function renderBusList() {
     const host = $('trafficBusList');
     updateBusRoutesFetch();
     host.replaceChildren();
     const term = busNorm($('trafficBusSearch').value.trim());
     const candidates = busKind === 'stop' ? busStopGroups :
-      busKind === 'airport' ? (busAirportLoaded ? busAirportRoutes : busRoutes.filter(busIsAirport)) : busRoutes;
+      busKind === 'airport' ? (busAirportLoaded ? busAirportRoutes : busRoutes.filter(busIsAirport)) :
+      busKind === 'intercity' ? (busIntercityLoaded ? busIntercityRoutes : busRoutes.filter(busIsIntercity)) : busRoutes;
     const matching = candidates.filter(item => {
       const searchable = busKind === 'stop'
         ? [item.name,...item.stops.flatMap(s => [s.operator,s.route_ref,s.platform_ref])]
@@ -16005,6 +16037,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
         busKind === 'airport' ? 'この周辺で登録された空港連絡路線がありません。全エリア対応の検索を実行するか、別のエリアをお試しください。' :
         !busRoutes.length && busRoutesState !== 'ready' ? '「路線を取得」ボタンから、路線だけを読み込めます。' :
         'この範囲の路線データは未登録の可能性があります。実際に路線が存在しないことを意味しません。'));
+      if (busKind !== 'stop') host.append(busExternalSearch());
       return;
     }
     for (const item of matching) {
@@ -16022,6 +16055,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
         (item.stops.length === 1 ? showBusStop(item.stops[0]) : showBusGroup(item)) : showBusRoute(item));
       host.append(btn);
     }
+    if (busKind !== 'stop') host.append(busExternalSearch());
   }
   async function loadBus() {
     if (busLoading || mode !== 'bus' || !isOpen() || !ensureBusMap()) return;
@@ -16037,6 +16071,8 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     busRoutesState = 'idle';
     busAirportLoaded = false;
     busAirportRoutes = [];
+    busIntercityLoaded = false;
+    busIntercityRoutes = [];
     busRoutesLastMessage = '';
     clearBusRoute();
     const seq = ++busRequestId;
