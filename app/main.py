@@ -3787,6 +3787,26 @@ def _bus_route_geometry(payload, relation_id):
     way_ids = {m.get('ref') for m in relation.get('members', [])
                if isinstance(m, dict) and m.get('type') == 'way' and
                m.get('role', '') not in ('platform', 'stop', 'platform_entry_only', 'platform_exit_only')}
+    # Stop positions come from relation members (not guessed from unordered road ways).
+    nodes = {e.get('id'): e for e in elements if isinstance(e, dict) and e.get('type') == 'node'}
+    stops = []
+    for member in relation.get('members', []):
+        if not isinstance(member, dict) or member.get('type') != 'node':
+            continue
+        role = str(member.get('role', '')).lower()
+        if 'stop' not in role and 'platform' not in role:
+            continue
+        point = nodes.get(member.get('ref'))
+        if not point:
+            continue
+        try:
+            lat, lon = float(point['lat']), float(point['lon'])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if 24 <= lat <= 46 and 122 <= lon <= 154:
+            if not stops or (stops[-1]['lat'], stops[-1]['lon']) != (lat, lon):
+                stops.append({'lat': round(lat, 6), 'lon': round(lon, 6),
+                              'name': str((point.get('tags') or {}).get('name', ''))[:100]})
     segments = []
     point_count = 0
     for element in elements:
@@ -3806,7 +3826,7 @@ def _bus_route_geometry(payload, relation_id):
             point_count += len(points)
         if len(segments) >= 350 or point_count >= 12000:
             break
-    return {'segments': segments, 'partial': len(segments) >= 350 or point_count >= 12000,
+    return {'segments': segments, 'stops': stops[:250], 'partial': len(segments) >= 350 or point_count >= 12000,
             'reason': '' if segments else 'この路線には地図上で描ける道路形状が登録されていません。'}
 
 
@@ -3828,7 +3848,7 @@ def get_traffic_bus_route(relation_id: int):
                     'note': '公開APIへのアクセスを制限しています。少し時間を置いて再度お試しください。'}
         _bus_route_usage['last'] = now
         _bus_route_usage['count'] += 1
-        query = (f'[out:json][timeout:22];relation({relation_id});out body;way(r);out geom;')
+        query = (f'[out:json][timeout:22];relation({relation_id});out body;node(r);out body;way(r);out geom;')
         req = _traffic_urlreq.Request(
             _BUS_PROVIDERS[0][1],
             data=_traffic_urlparse.urlencode({'data': query}).encode('utf-8'),

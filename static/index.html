@@ -15414,6 +15414,10 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
 #trafficPage .traffic-bus-route-key::before{content:"";display:inline-block;width:27px;border-top:4px solid #e98240;border-radius:5px}
 #trafficPage .traffic-bus-route-clear{border:1px solid var(--wl-border)!important;border-radius:10px!important;padding:7px 10px!important;background:var(--wl-chip)!important;color:var(--wl-ink)!important;font-size:10px;font-weight:800}
 #trafficPage .traffic-bus-field strong{overflow-wrap:anywhere}
+#trafficPage .traffic-bus-endpoint-label{background:rgba(24,20,19,.95);color:#fff;border:1px solid #e98240;border-radius:12px;padding:6px 9px;font-size:11px;font-weight:800;white-space:nowrap;max-width:180px;overflow:hidden;text-overflow:ellipsis;box-shadow:none}
+#trafficPage .traffic-bus-journey{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:9px;margin:12px 0;padding:11px;border:1px solid rgba(233,130,64,.4);background:rgba(233,130,64,.09);border-radius:12px;font-size:11px}
+#trafficPage .traffic-bus-journey strong{font-size:12px;overflow-wrap:anywhere}
+#trafficPage .traffic-bus-journey span{color:#e98240;font-weight:900}
 </style>
 <script id="withlog-traffic-script">
 (() => {
@@ -15613,10 +15617,25 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       }
       if (!segments) {status.textContent = data.note || 'この路線には描画可能な道路形状が登録されていません。';return;}
       busRouteDisplayedId = item.id;
+      // Pin true stop coordinates when they are explicitly present in the route relation.
+      // Never infer terminal positions from unordered route geometry.
+      const stops = Array.isArray(data.stops) ? data.stops : [];
+      if (stops.length >= 2) {
+        const endpoints = [stops[0], stops[stops.length - 1]];
+        const captions = [item.from || endpoints[0].name || '登録停留所（最初）',
+                          item.to || endpoints[1].name || '登録停留所（最後）'];
+        endpoints.forEach((point, index) => {
+          if (!Number.isFinite(point.lat) || !Number.isFinite(point.lon)) return;
+          const el = node('div', 'traffic-bus-endpoint-label',
+            `${index === 0 ? '始点側' : '終点側'}：${captions[index]}`);
+          const pin = L.divIcon({html:el.outerHTML, className:'', iconSize:[170,30], iconAnchor:[85,15]});
+          L.marker([point.lat, point.lon], {icon:pin, interactive:false}).addTo(busRouteLayer);
+        });
+      }
       if ($('trafficBusRouteLegend')) $('trafficBusRouteLegend').hidden = false;
       const bounds = busRouteLayer.getBounds();
       if (bounds.isValid()) busMap.fitBounds(bounds.pad(.1), {maxZoom:15, animate:true});
-      status.textContent = `${segments}区間の登録形状を表示しています。道路上の登録線であり、運行状況・停車順・正確な走行経路を保証しません。${data.partial ? '（一部のみ）' : ''}`;
+      status.textContent = `${segments}区間の登録形状を表示中。${stops.length >= 2 ? '起終点ラベルは路線に登録された停留所位置を参考にしています。' : '起終点の正確な位置は未登録のため、線だけを表示します。'} 実際の走行経路・停車順は保証されません。${data.partial ? '（一部のみ）' : ''}`;
     } catch (error) {
       if (sequence === busRouteSequence && error.name !== 'AbortError')
         status.textContent = '路線形状の通信に失敗しました。もう一度お試しください。';
@@ -15630,12 +15649,17 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     view.type = 'button';
     const clear = node('button','traffic-bus-route-clear','路線表示を解除');
     clear.type = 'button';
+    const journey = node('div', 'traffic-bus-journey');
+    journey.append(node('strong','',item.from || '起点未登録'),node('span','','→'),node('strong','',item.to || '終点未登録'));
+    host.append(journey);
     const status = node('p','traffic-bus-route-status',
-      'OpenStreetMapに登録された道路形状を選択時のみ取得します。');
+      'OpenStreetMapに登録された経路を読み込みます。');
     view.addEventListener('click',() => void displayBusRoute(item,status,view));
     clear.addEventListener('click',()=> {clearBusRoute();status.textContent = '地図上の路線表示を解除しました。';});
     wrap.append(view,clear);
     host.append(wrap,status);
+    // Selecting a route immediately draws it; the button remains as a retry action.
+    void displayBusRoute(item,status,view);
   }
   function busInfoBox(title, description) {
     const box = node('div', 'traffic-bus-info-box');
@@ -15788,8 +15812,8 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
   function showBusRoute(item) {
     busSelectedId = item.id;
     busSelectedGroup = null;
-    showBusDetail(item, 'route');
     if (busRouteDisplayedId && busRouteDisplayedId !== item.id) clearBusRoute();
+    showBusDetail(item, 'route');
     highlightBusMarker();
     renderBusList();
   }
