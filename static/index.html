@@ -15747,6 +15747,48 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     const key = $('trafficBusRouteLegend');
     if (key) key.hidden = true;
   }
+  // Invalidate all results from the previous search area immediately.  Requests
+  // can still resolve after an area change; sequence IDs keep them from restoring
+  // old stops or route geometry on the new map.
+  function resetBusAreaResults(message) {
+    busRequestId++;
+    busController?.abort();
+    busController = null;
+    busRoutesRequestId++;
+    busRoutesController?.abort();
+    busRoutesController = null;
+    busLoading = false;
+    busRoutesLoading = false;
+    clearBusRoute();
+    busStops = [];
+    busRoutes = [];
+    busAirportRoutes = [];
+    busIntercityRoutes = [];
+    busAirportLoaded = false;
+    busIntercityLoaded = false;
+    busLoaded = false;
+    busPartial = false;
+    busState = 'idle';
+    busRoutesState = 'idle';
+    busRoutesLastMessage = '';
+    busSearchedCenter = null;
+    busSelectedId = null;
+    busSelectedGroup = null;
+    busStopGroups = [];
+    busGroupForStop.clear();
+    busMarkers?.clearLayers();
+    busMarkerById.clear();
+    if (busSearchCircle && busMap) busMap.removeLayer(busSearchCircle);
+    busSearchCircle = null;
+    $('trafficBusDetail').replaceChildren(node('div', 'traffic-bus-detail-empty',
+      'このエリアを検索してから、バス停または路線を選択してください。'));
+    $('trafficBusLoad').disabled = false;
+    $('trafficBusLocate').disabled = false;
+    $('trafficBusSearch').value = '';
+    $('trafficUpdated').textContent = '新しいエリアの検索待ち';
+    renderBusList();
+    busMsg(message);
+  }
   async function displayBusRoute(item, status, trigger) {
     if (!/^relation\/\d+$/.test(String(item.id)) || !busRouteLayer) return;
     clearBusRoute();
@@ -16017,6 +16059,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     host.append(cells);
   }
   function showBusGroup(group) {
+    clearBusRoute();
     busSelectedGroup = group.id;
     busSelectedId = null;
     showBusDetail(group, 'group');
@@ -16024,6 +16067,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     renderBusList();
   }
   function showBusStop(item, zoom = true) {
+    clearBusRoute();
     busSelectedId = item.id;
     busSelectedGroup = busGroupForStop.get(item.id)?.id || null;
     showBusDetail(item, 'stop');
@@ -16037,7 +16081,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
   function showBusRoute(item) {
     busSelectedId = item.id;
     busSelectedGroup = null;
-    if (busRouteDisplayedId && busRouteDisplayedId !== item.id) clearBusRoute();
+    clearBusRoute();
     showBusDetail(item, 'route');
     highlightBusMarker();
     renderBusList();
@@ -16334,8 +16378,9 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
   $('trafficBusArea').addEventListener('change', event => {
     if (event.target.value === 'custom' || !ensureBusMap()) return;
     const point = event.target.value.split(',').map(Number);
+    if (point.length !== 2 || !point.every(Number.isFinite)) return;
+    resetBusAreaResults('エリアを変更しました。「このエリアを検索」でバス停を取得してください。');
     busMap.setView(point, 13);
-    busMsg('エリアを変更しました。「このエリアを検索」でバス停を取得してください。');
   });
   $('trafficBusLocate').addEventListener('click', () => {
     if (!navigator.geolocation) {busMsg('この端末では現在地を取得できません。');return;}
@@ -16343,9 +16388,9 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     navigator.geolocation.getCurrentPosition(
       pos => {
         if (!ensureBusMap()) return;
+        resetBusAreaResults('現在地の周辺に移動しました。「このエリアを検索」を押してください。');
         busMap.setView([pos.coords.latitude, pos.coords.longitude], 14);
         $('trafficBusArea').value = 'custom';
-        busMsg('現在地の周辺に移動しました。「このエリアを検索」を押してください。');
       },
       () => busMsg('現在地を取得できませんでした。エリア選択または地図移動をご利用ください。'),
       {enableHighAccuracy: false, timeout: 10000, maximumAge: 300000}
