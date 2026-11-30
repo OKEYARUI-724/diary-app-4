@@ -3469,8 +3469,16 @@ _BUS_RADIUS_METERS = 2200
 _BUS_TTL_SECONDS = 12 * 3600
 _BUS_MAX_DAILY_UPSTREAM_CALLS = 70
 _BUS_MIN_INTERVAL_SECONDS = 6
+# Independent public Overpass providers; use an Asia-specific fallback for bus stops.
+# Keep the request count low: primary returns routes too; fallback prioritizes stops.
+_BUS_PROVIDERS = (
+    ('global', 'https://overpass.private.coffee/api/interpreter', False),
+    ('asia', 'https://ovp.dresel.systems/api-as/interpreter', True),
+)
+_BUS_PROVIDER_COOLDOWN_SECONDS = 90
 _bus_cache_lock = threading.Lock()
 _bus_area_cache = {}
+_bus_provider_cooldowns = {}
 _bus_upstream_usage = {'day': None, 'count': 0, 'last': 0.0}
 
 
@@ -3490,6 +3498,10 @@ def _bus_distance_m(lat, lon, center_lat, center_lon):
 def _bus_parse_overpass(data, center_lat, center_lon):
     if not isinstance(data, dict) or not isinstance(data.get('elements'), list):
         raise ValueError('Unexpected Overpass payload')
+    # Overpass may return HTTP 200 but include a query timeout in `remark`.
+    # Do not silently interpret that as a real "zero bus stops" response.
+    if data.get('remark') and not data['elements']:
+        raise ValueError('Overpass query was interrupted')
     elements = data['elements']
     stops, routes, seen_stops, seen_routes = [], [], set(), set()
     for element in elements[:1300]:
@@ -3543,7 +3555,7 @@ def _bus_parse_overpass(data, center_lat, center_lon):
     stops.sort(key=lambda s: (s['distance_m'], s['name']))
     routes.sort(key=lambda r: (r['ref'] or r['name'], r['name']))
     return {'stops': stops[:210], 'routes': routes[:95],
-            'partial': len(stops) > 210 or len(routes) > 95 or len(elements) >= 1300}
+            'partial': bool(data.get('remark')) or len(stops) > 210 or len(routes) > 95 or len(elements) >= 1300}
 
 
 def _bus_payload(state, record=None, note=''):
@@ -3576,42 +3588,80 @@ def get_traffic_bus_nearby(latitude: float = Query(..., ge=24, le=46),
             _bus_upstream_usage.update(day=today, count=0)
         if (_bus_upstream_usage['count'] >= _BUS_MAX_DAILY_UPSTREAM_CALLS or
                 now - _bus_upstream_usage['last'] < _BUS_MIN_INTERVAL_SECONDS):
-            return _bus_payload('stale', cached, '更新制限中。保存済みの情報を表示しています。') if cached else _bus_payload(
-                'limited', note='公開データの利用制限中です。少し時間を置いて再検索してください。')
-        _bus_upstream_usage['count'] += 1
-        _bus_upstream_usage['last'] = now
-        # Only tagged bus stops/platforms and route=bus relations, never all OSM features.
-        q = (f'[out:json][timeout:20];('
-             f'node(around:{_BUS_RADIUS_METERS},{qlat:.2f},{qlon:.2f})["highway"="bus_stop"];'
-             f'node(around:{_BUS_RADIUS_METERS},{qlat:.2f},{qlon:.2f})["public_transport"="platform"]["bus"="yes"];'
-             f'way(around:{_BUS_RADIUS_METERS},{qlat:.2f},{qlon:.2f})["public_transport"="platform"]["bus"="yes"];'
-             f'relation(around:{_BUS_RADIUS_METERS},{qlat:.2f},{qlon:.2f})["route"="bus"];'
-             f');out center 1300;')
-        req = _traffic_urlreq.Request(
-            'https://overpass-api.de/api/interpreter',
-            data=_traffic_urlparse.urlencode({'data': q}).encode('utf-8'),
-            headers={'Accept': 'application/json',
-                     'Content-Type': 'application/x-www-form-urlencoded',
-                     'User-Agent': 'WITHLOG-Bus-Explorer/1.0 (non-commercial; OSM data viewer)'},
-            method='POST',
-        )
-        try:
-            with _traffic_urlreq.urlopen(req, timeout=24) as resp:
-                raw = resp.read(2_000_001)
-            if len(raw) > 2_000_000:
-                raise ValueError('Overpass payload too large')
-            parsed = _bus_parse_overpass(json.loads(raw), qlat, qlon)
-            record = {**parsed, 'center': {'lat': qlat, 'lon': qlon},
-                      'updated_at': datetime.now(timezone.utc).isoformat(),
-                      'when': time.monotonic()}
-            # In-memory per-process cache prevents repeat queries on shared instances.
-            if len(_bus_area_cache) >= 95:
-                oldest = min(_bus_area_cache, key=lambda k: _bus_area_cache[k]['when'])
-                del _bus_area_cache[oldest]
-            _bus_area_cache[key] = record
-            return _bus_payload('ready', record)
-        except (_TrafficHTTPError, _TrafficURLError, ValueError, TimeoutError,
-                OSError, json.JSONDecodeError) as error:
-            print(f'[TRAFFIC BUS OSM] {type(error).__name__}', flush=True)
-            return (_bus_payload('stale', cached, '公開データの取得に失敗したため前回分を表示しています。')
-                    if cached else _bus_payload('error', note='地図データを取得できませんでした。しばらくしてから再検索してください。'))
+            return (_bus_payload('stale', cached, '更新制限中。保存済みの情報を表示しています。')
+                    if cached else _bus_payload('limited', note='更新間隔の制限中です。少し時間を置いて再検索してください。'))
+
+        # Query the detailed stop/route data once. If the primary service fails,
+        # use a less expensive stops-only query on a separate regional provider.
+        stop_query = (f'[out:json][timeout:16];('
+                      f'node(around:{_BUS_RADIUS_METERS},{qlat:.2f},{qlon:.2f})["highway"="bus_stop"];'
+                      f'node(around:{_BUS_RADIUS_METERS},{qlat:.2f},{qlon:.2f})["public_transport"="platform"]["bus"="yes"];'
+                      f'way(around:{_BUS_RADIUS_METERS},{qlat:.2f},{qlon:.2f})["public_transport"="platform"]["bus"="yes"];'
+                      f');out center 1300;')
+        route_query = (f'[out:json][timeout:16];('
+                       f'node(around:{_BUS_RADIUS_METERS},{qlat:.2f},{qlon:.2f})["highway"="bus_stop"];'
+                       f'node(around:{_BUS_RADIUS_METERS},{qlat:.2f},{qlon:.2f})["public_transport"="platform"]["bus"="yes"];'
+                       f'way(around:{_BUS_RADIUS_METERS},{qlat:.2f},{qlon:.2f})["public_transport"="platform"]["bus"="yes"];'
+                       f'relation(around:{_BUS_RADIUS_METERS},{qlat:.2f},{qlon:.2f})["route"="bus"];'
+                       f');out center 1300;')
+        last_problem = ''
+        did_query = False
+        for provider, endpoint, stops_only in _BUS_PROVIDERS:
+            if _bus_upstream_usage['count'] >= _BUS_MAX_DAILY_UPSTREAM_CALLS:
+                break
+            if now < _bus_provider_cooldowns.get(provider, 0):
+                continue
+            _bus_upstream_usage['count'] += 1
+            if not did_query:
+                _bus_upstream_usage['last'] = now
+            did_query = True
+            query = stop_query if stops_only else route_query
+            req = _traffic_urlreq.Request(
+                endpoint,
+                data=_traffic_urlparse.urlencode({'data': query}).encode('utf-8'),
+                headers={'Accept': 'application/json',
+                         'Content-Type': 'application/x-www-form-urlencoded',
+                         'User-Agent': 'WITHLOG-Bus-Explorer/1.1 (small-area OSM bus-stop viewer)'},
+                method='POST',
+            )
+            try:
+                with _traffic_urlreq.urlopen(req, timeout=18) as resp:
+                    raw = resp.read(2_000_001)
+                if len(raw) > 2_000_000:
+                    raise ValueError('Overpass payload too large')
+                parsed = _bus_parse_overpass(json.loads(raw), qlat, qlon)
+                if stops_only:
+                    parsed['routes'] = []
+                    parsed['partial'] = True
+                record = {**parsed, 'center': {'lat': qlat, 'lon': qlon},
+                          'updated_at': datetime.now(timezone.utc).isoformat(),
+                          'when': time.monotonic()}
+                # One cache entry for each coarse area; no DB changes needed.
+                if len(_bus_area_cache) >= 95:
+                    oldest = min(_bus_area_cache, key=lambda k: _bus_area_cache[k]['when'])
+                    del _bus_area_cache[oldest]
+                _bus_area_cache[key] = record
+                note = ('バス停を優先して取得しました。路線一覧は今回は取得していません。'
+                        if stops_only else 'バス停・路線の地図データを取得しました。')
+                return _bus_payload('ready', record, note)
+            except _TrafficHTTPError as error:
+                # 429/406: back off, NEVER retry the same provider immediately.
+                last_problem = f'HTTP {error.code}'
+                _bus_provider_cooldowns[provider] = time.monotonic() + _BUS_PROVIDER_COOLDOWN_SECONDS
+                print(f'[TRAFFIC BUS OSM] {provider}: {last_problem}', flush=True)
+                if error.code == 400:  # A malformed query must be fixed, not retried.
+                    break
+            except (_TrafficURLError, ValueError, TimeoutError, OSError, json.JSONDecodeError) as error:
+                last_problem = type(error).__name__
+                _bus_provider_cooldowns[provider] = time.monotonic() + _BUS_PROVIDER_COOLDOWN_SECONDS
+                print(f'[TRAFFIC BUS OSM] {provider}: {last_problem}', flush=True)
+
+        # Return a clear error rather than pretending that no stops exist.
+        if not did_query:
+            note = '公開データの取得元が一時的に利用できません。約90秒後に再検索してください。'
+            return (_bus_payload('stale', cached, note) if cached
+                    else _bus_payload('limited', note=note))
+        note = ('公開データ取得に失敗しました' + (f'（{last_problem}）' if last_problem else '') +
+                '。時間をおいて再検索してください。')
+        return (_bus_payload('stale', cached, note) if cached
+                else _bus_payload('error', note=note))

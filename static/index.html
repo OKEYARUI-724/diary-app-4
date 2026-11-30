@@ -15607,6 +15607,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       host.append(node('p', 'traffic-bus-list-note',
         term ? '一致する項目はありません。検索語を変えるか、地図のエリアを移動してください。' :
         busKind === 'stop' ? 'この範囲に登録されたバス停が見つかりませんでした。' :
+        busPartial && !busRoutes.length ? '今回はバス停の取得を優先しました。路線一覧は取得できていません。' :
         'この範囲の路線データは未登録の可能性があります。実際に路線が存在しないことを意味しません。'));
       return;
     }
@@ -15660,7 +15661,11 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       drawBusMap();
       renderBusList();
       if (busState === 'ready') {
-        busMsg(`バス停 ${busStops.length} 件・路線 ${busRoutes.length} 件を表示しています。${busPartial ? 'データの一部を省略しています。' : ''} これは運行中の車両情報ではありません。`);
+        if (!busStops.length && !busRoutes.length) {
+          busMsg('取得は成功しましたが、この検索範囲に登録済みのバス停・路線は見つかりませんでした。別のエリアをお試しください。');
+        } else {
+          busMsg(`バス停 ${busStops.length} 件・路線 ${busRoutes.length} 件。${result.note || ''} これは運行中の車両情報ではありません。`);
+        }
       } else {
         busMsg(result.note || '現在、この地域の公開地図データを取得できません。');
       }
