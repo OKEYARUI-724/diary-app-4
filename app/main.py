@@ -4069,6 +4069,43 @@ _GTFS_REMOTE_SOURCES = (
         'credit_url': 'https://gtfs-data.jp/search?agencyName=%E7%A5%9E%E6%88%B8&pref=%E5%85%B5%E5%BA%AB%E7%9C%8C&target_feed=kobecity%2Akobe-shiokaze',
         'license': 'CC BY 2.1 JP',
     },
+    {
+        'id': 'shiokazeline', 'name': 'しおかぜライン', 'region': '北海道・岩内／共和周辺',
+        'latitude': 42.974, 'longitude': 140.51, 'radius_km': 42,
+        'url': 'https://api.gtfs-data.jp/v2/organizations/gan-wu/feeds/shiokazeline/files/feed.zip?rid=current',
+        'credit_url': 'https://www.transit.land/data/feeds/f-gan~wu~shiokazeline',
+        'license': 'CC BY 4.0',
+    },
+    # Additional independently published GTFS Schedule feeds (ODPT key not required).
+    # Only published feed links with identified operator/licence are included.
+    {
+        'id': 'chitetsubus', 'name': '富山地方鉄道バス', 'region': '富山県・富山市周辺',
+        'latitude': 36.6953, 'longitude': 137.2113, 'radius_km': 75,
+        'url': 'https://api.gtfs-data.jp/v2/organizations/chitetsu/feeds/chitetsubus/files/feed.zip?rid=current',
+        'credit_url': 'https://gtfs-data.jp/search?pref=%E5%AF%8C%E5%B1%B1%E7%9C%8C&target_feed=chitetsu%2Achitetsubus',
+        'license': 'CC0 1.0',
+    },
+    {
+        'id': 'uedabus', 'name': '上田バス', 'region': '長野県・上田周辺',
+        'latitude': 36.4019, 'longitude': 138.2491, 'radius_km': 45,
+        'url': 'https://api.gtfs-data.jp/v2/organizations/uedabus/feeds/noriai_bus/files/feed.zip?rid=current',
+        'credit_url': 'https://gtfs-data.jp/search?target_feed=uedabus%2Anoriai_bus',
+        'license': 'CC BY 4.0',
+    },
+    {
+        'id': 'yaobus', 'name': 'YAOバス', 'region': '岐阜県・八百津周辺',
+        'latitude': 35.475, 'longitude': 137.142, 'radius_km': 35,
+        'url': 'https://api.gtfs-data.jp/v2/organizations/yaotsutown/feeds/yaobus/files/feed.zip?rid=current',
+        'credit_url': 'https://gtfs-data.jp/search?target_feed=yaotsutown%2Ayaobus',
+        'license': 'CC BY 4.0',
+    },
+    {
+        'id': 'kasugacity', 'name': '春日市コミュニティバスやよい', 'region': '福岡県・春日市周辺',
+        'latitude': 33.535, 'longitude': 130.471, 'radius_km': 27,
+        'url': 'https://api.gtfs-data.jp/v2/organizations/kasugacity/feeds/yayoi_kasuga/files/feed.zip?rid=current',
+        'credit_url': 'https://gtfs-data.jp/search?target_feed=kasugacity%2Ayayoi_kasuga',
+        'license': 'CC BY 4.0',
+    },
 )
 
 
