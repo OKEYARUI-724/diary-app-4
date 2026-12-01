@@ -6971,6 +6971,18 @@ html body #appView #withlogFeedTabBar #tabMemoryMap:focus-visible {
 #trafficPage .traffic-bus-gtfs-credit{display:block;margin-top:8px;color:#d7bca7;font-size:10px}
 #trafficPage .traffic-bus-gtfs-credit a{color:#ffb374;text-decoration:underline}
 </style>
+
+<style id="withlog-tokyo-airport-schedule-style">
+#trafficPage .traffic-airport-schedule{margin:16px 0;padding:16px;border:1px solid #775039;border-radius:18px;background:#291f1b;color:#f5dfcf}
+#trafficPage .traffic-airport-schedule-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+#trafficPage .traffic-airport-schedule-head strong{font-size:14px;color:#fff1e7}
+#trafficPage .traffic-airport-schedule-status{margin:12px 0;padding:12px;background:#443026;border-radius:12px;color:#ffbf85;font-size:13px;font-weight:800}
+#trafficPage .traffic-airport-schedule-times{display:flex;flex-wrap:wrap;gap:8px;max-height:260px;overflow-y:auto;margin:12px 0}
+#trafficPage .traffic-airport-schedule-times span{display:inline-flex;padding:7px 10px;border:1px solid #6b4937;border-radius:9px;background:#37271f;font-size:12px;font-variant-numeric:tabular-nums}
+#trafficPage .traffic-airport-schedule-times span.is-upcoming{border-color:#d99557;color:#ffca99}
+#trafficPage .traffic-airport-schedule-note{font-size:11px;line-height:1.7;color:#ceb5a5;margin-top:8px}
+#trafficPage .traffic-airport-schedule a{display:inline-block;margin-top:9px;color:#ffba7e;text-decoration:underline;text-underline-offset:3px}
+</style>
 <style id="withlog-gtfs-health-style">
 #trafficPage .traffic-gtfs-health{margin:0 0 14px;padding:0 1px;color:#e9d7c9}
 #trafficPage #trafficGtfsSourcesToggle{background:#483127;color:#fff1e7;border:1px solid #73503b;border-radius:13px;padding:10px 14px;font-size:12px;font-weight:800;cursor:pointer}
@@ -15954,6 +15966,62 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       '経路線が描けない路線でも、登録情報と外部の路線案内を確認できます。外部検索は候補の表示であり、運行の有無・経由地・時刻を保証しません。乗車前に公式情報をご確認ください。'));
     return box;
   }
+
+  // Official published timetable snapshots for Tokyo Station airport buses.
+  // They are NOT GTFS or live operation; refresh from the operator before travel.
+  const TOKYO_AIRPORT_TIMETABLES = {
+    'official/tokyo-haneda': {
+      title:'東京駅八重洲北口（鉄鋼ビル） → 羽田空港',
+      times:'09:10 10:40 12:05 14:05 15:25 17:10'.split(' '),
+      source:'京浜急行バス 公式時刻表',
+      url:'https://www.keikyu-bus.co.jp/airport/h-tokyo/',
+      version:'2026年12月1日確認（掲載内容。改正の可能性あり）',
+      terminal:'東京駅八重洲北口・鉄鋼ビル1階バスターミナル'
+    },
+    'official/tokyo-narita': {
+      title:'東京駅八重洲南口 → 成田空港',
+      times: (`05:00 05:20 05:30 05:40 05:50 06:00 06:10 06:20 06:30 06:40 06:50 07:00 07:20 07:30 07:40 08:00 08:10 08:20 08:30 08:40 08:50 09:00 09:10 09:20 09:30 09:40 09:50 10:00 10:10 10:20 10:30 `+
+        `10:40 10:50 11:00 11:10 11:10 11:20 11:30 11:30 11:40 11:50 12:00 12:10 12:20 12:30 12:40 12:50 13:00 13:10 13:10 13:20 13:30 13:30 13:40 13:50 13:50 14:00 14:10 14:20 14:30 `+
+        `14:40 14:50 15:00 15:00 15:10 15:20 15:30 15:40 15:50 16:00 16:10 16:20 16:30 16:40 16:50 17:00 17:10 17:20 17:30 17:40 17:50 18:00 18:10 18:20 18:40 18:50 19:00 19:10 19:20 19:30`).split(' '),
+      source:'エアポートバス東京・成田 公式時刻表',
+      url:'https://tyo-nrt.com/timetable',
+      version:'公式PDF 2026年4月1日版（改正の可能性あり）',
+      terminal:'東京駅八重洲南口'
+    }
+  };
+  function attachTokyoAirportTimetable(item,host) {
+    const data = TOKYO_AIRPORT_TIMETABLES[String(item.id || '')];
+    if (!data) return;
+    const section = node('section','traffic-airport-schedule');
+    const head = node('div','traffic-airport-schedule-head');
+    head.append(node('strong','', 'AIRPORT BUS / 東京駅 発車予定時刻'),node('small','',data.version));
+    section.append(head,node('p','traffic-airport-schedule-note',data.title+' ／ 乗り場：'+data.terminal));
+    const status=node('div','traffic-airport-schedule-status');
+    const times=node('div','traffic-airport-schedule-times');
+    const chips=[];
+    for (const time of data.times) {
+      const span=node('span','',time); times.append(span); chips.push({span,time});
+    }
+    section.append(status,times);
+    const link=node('a','','最新の公式時刻表・乗り場を確認 ↗');
+    link.href=data.url;link.target='_blank';link.rel='noopener noreferrer';
+    section.append(node('p','traffic-airport-schedule-note',
+      '公式の掲載時刻を参考表示しています。リアルタイムの遅延・運休・臨時便は反映されません。乗車前に必ず公式サイトで最新情報をご確認ください。'),link);
+    host.append(section);
+    const tick=()=>{
+      if (!section.isConnected) {clearInterval(timer);return;}
+      const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date()).split(':');
+      const nowMinutes=Number(parts[0])*60+Number(parts[1]);
+      const next=chips.find(({time})=>Number(time.slice(0,2))*60+Number(time.slice(3,5))>=nowMinutes);
+      chips.forEach(({span})=>span.classList.toggle('is-upcoming',Boolean(next&&span===next.span)));
+      if (!next) {status.textContent='本日の掲載時刻は終了しています。';return;}
+      const departureMinutes=Number(next.time.slice(0,2))*60+Number(next.time.slice(3,5));
+      const minutes=departureMinutes-nowMinutes;
+      status.textContent=`次の掲載発車時刻 ${next.time} ／ あと約${minutes}分（予定）`;
+    };
+    const timer=setInterval(tick,60000);tick();
+  }
+
   function attachBusRouteActions(item, host) {
     if (item.official_only) {
       const note = node('p','traffic-bus-route-status',
@@ -16194,6 +16262,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     host.append(head);
     if (type === 'route') {
       host.append(busRouteReference(item));
+      attachTokyoAirportTimetable(item,host);
       attachBusRouteActions(item,host);
     }
     if (isGroup) {
