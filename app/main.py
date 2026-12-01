@@ -4032,131 +4032,235 @@ def get_traffic_bus_route(relation_id: int):
         return {'state': 'error', 'segments': [],
                 'note': f'路線形状を取得できませんでした（{last_problem or "提供元が利用できません"}）。再度お試しください。'}
 
-# --- Optional GTFS Schedule timetable (independent of ODPT) ---
-# Add a licensed GTFS .zip at GTFS_BUS_PATH (default: static/gtfs/bus.zip).
-# No schedules are invented when a feed has not been configured.
+# --- GTFS Schedule (ODPT-independent, licensed public feeds) ---
+# Remote GTFS is fetched only for a nearby supported area; it is cached for 24h.
+# The providers are explicitly allowlisted and require no ODPT login.
 import csv as _gtfs_csv
 import io as _gtfs_io
 import math as _gtfs_math
 import zipfile as _gtfs_zipfile
+import urllib.request as _gtfs_urlrequest
 from zoneinfo import ZoneInfo as _GTFSZoneInfo
 
-_GTFS_CACHE = {'identity': None, 'data': None}
+_GTFS_CACHE = {}
 _GTFS_LOCK = threading.Lock()
 _GTFS_MAX_UNCOMPRESSED = 75 * 1024 * 1024
+_GTFS_MAX_ARCHIVE_BYTES = 30 * 1024 * 1024
+_GTFS_REFRESH_SECONDS = 86400
+_GTFS_REMOTE_SOURCES = (
+    {
+        'id': 'nemurokotsu', 'name': '根室交通', 'region': '北海道・根室',
+        'latitude': 43.329, 'longitude': 145.583, 'radius_km': 65,
+        'url': 'https://api.gtfs-data.jp/v2/organizations/nemurokotsu/feeds/nemurobus/files/feed.zip?rid=current',
+        'credit_url': 'https://gtfs-data.jp/search?pref=%E5%8C%97%E6%B5%B7%E9%81%93&target_feed=nemurokotsu%2Anemurobus',
+        'license': 'CC0 1.0',
+    },
+    {
+        'id': 'takeyakotsu', 'name': 'タケヤ交通', 'region': '宮城県・仙台周辺',
+        'latitude': 38.26, 'longitude': 140.88, 'radius_km': 85,
+        'url': 'https://api.gtfs-data.jp/v2/organizations/takeyakoutu/feeds/takeyakotsu/files/feed.zip?rid=current',
+        'credit_url': 'https://gtfs-data.jp/search?target_feed=takeyakoutu%2Atakeyakotsu',
+        'license': 'CC BY 4.0',
+    },
+    {
+        'id': 'kobecity', 'name': '神戸市コミュニティバス', 'region': '兵庫県・神戸周辺',
+        'latitude': 34.69, 'longitude': 135.19, 'radius_km': 38,
+        'url': 'https://api.gtfs-data.jp/v2/organizations/kobecity/feeds/kobe-shiokaze/files/feed.zip?rid=current',
+        'credit_url': 'https://gtfs-data.jp/search?agencyName=%E7%A5%9E%E6%88%B8&pref=%E5%85%B5%E5%BA%AB%E7%9C%8C&target_feed=kobecity%2Akobe-shiokaze',
+        'license': 'CC BY 2.1 JP',
+    },
+)
 
 
-def _gtfs_load():
-    path = Path(os.environ.get('GTFS_BUS_PATH', 'static/gtfs/bus.zip')).resolve()
-    if not path.is_file():
-        return None
-    stat = path.stat()
-    identity = (str(path), stat.st_mtime_ns, stat.st_size)
-    with _GTFS_LOCK:
-        if _GTFS_CACHE['identity'] == identity:
-            return _GTFS_CACHE['data']
-        if stat.st_size > 30 * 1024 * 1024:
-            raise ValueError('GTFS ZIP is too large (30 MB limit)')
-        with _gtfs_zipfile.ZipFile(path) as archive:
-            names = {n.rsplit('/', 1)[-1].lower(): n for n in archive.namelist()}
-            required = ('stops.txt', 'routes.txt', 'trips.txt', 'stop_times.txt')
-            if any(n not in names for n in required):
-                raise ValueError('GTFS required files are missing')
+def _gtfs_distance(a, b, c, d):
+    la1, la2 = _gtfs_math.radians(a), _gtfs_math.radians(c)
+    x = (_gtfs_math.sin((la2-la1)/2)**2 + _gtfs_math.cos(la1)*_gtfs_math.cos(la2)
+         * _gtfs_math.sin(_gtfs_math.radians(d-b)/2)**2)
+    return 12742000 * _gtfs_math.asin(min(1, _gtfs_math.sqrt(max(0, x))))
+
+
+def _gtfs_source_candidates(lat, lon):
+    result = []
+    custom = Path(os.environ.get('GTFS_BUS_PATH', 'static/gtfs/bus.zip'))
+    if custom.is_file():
+        result.append({'id': 'custom', 'name': '設置済みGTFS', 'region': 'ローカルフィード',
+                       'path': custom, 'credit_url': '', 'license': 'フィード提供元の条件に従う'})
+    extra_dir = Path(os.environ.get('GTFS_BUS_DIR', 'static/gtfs'))
+    if extra_dir.is_dir():
+        for file in sorted(extra_dir.glob('*.zip'))[:12]:
+            if file.resolve() == custom.resolve():
+                continue
+            result.append({'id': 'local-' + file.stem, 'name': file.stem, 'region': 'ローカルフィード',
+                           'path': file, 'credit_url': '', 'license': 'フィード提供元の条件に従う'})
+    if os.environ.get('GTFS_AUTO_PUBLIC', '1') != '0':
+        for source in _GTFS_REMOTE_SOURCES:
+            if _gtfs_distance(lat, lon, source['latitude'], source['longitude']) <= source['radius_km'] * 1000:
+                result.append(source)
+    return result
+
+
+def _gtfs_download_remote(source):
+    # Never accept a URL supplied by a user or query parameter (SSRF protection).
+    cache_root = Path(os.environ.get('GTFS_CACHE_DIR', '/tmp/withlog_gtfs'))
+    cache_root.mkdir(parents=True, exist_ok=True)
+    cache_file = cache_root / (source['id'] + '.zip')
+    if cache_file.is_file() and time.time() - cache_file.stat().st_mtime < _GTFS_REFRESH_SECONDS:
+        return cache_file
+    req = _gtfs_urlrequest.Request(source['url'], headers={
+        'User-Agent': 'WITHLOG-GTFS-Viewer/1.0 (public timetable cache)', 'Accept': 'application/zip'})
+    try:
+        with _gtfs_urlrequest.urlopen(req, timeout=12) as response:
+            declared_length = int(response.headers.get('Content-Length', '0') or 0)
+            if declared_length > _GTFS_MAX_ARCHIVE_BYTES:
+                raise ValueError('GTFS ZIP exceeds size limit')
+            payload = response.read(_GTFS_MAX_ARCHIVE_BYTES + 1)
+            if len(payload) > _GTFS_MAX_ARCHIVE_BYTES or not payload.startswith(b'PK'):
+                raise ValueError('GTFS ZIP is invalid or too large')
+        # Validate ZIP before atomically replacing a previously cached copy.
+        with _gtfs_zipfile.ZipFile(_gtfs_io.BytesIO(payload)) as archive:
+            if archive.testzip() is not None:
+                raise ValueError('GTFS ZIP integrity check failed')
             if sum(f.file_size for f in archive.infolist()) > _GTFS_MAX_UNCOMPRESSED:
-                raise ValueError('GTFS expanded data is too large')
-            def read(name):
-                if name not in names: return []
-                with archive.open(names[name]) as file:
-                    txt = _gtfs_io.TextIOWrapper(file, encoding='utf-8-sig', newline='')
-                    return list(_gtfs_csv.DictReader(txt))
-            stops = read('stops.txt')
-            routes = {r['route_id']: r for r in read('routes.txt') if r.get('route_id')}
-            trips = {t['trip_id']: t for t in read('trips.txt') if t.get('trip_id')}
-            agencies = {a.get('agency_id', ''): a for a in read('agency.txt')}
-            calendars = {c['service_id']: c for c in read('calendar.txt') if c.get('service_id')}
-            exceptions = {}
-            for e in read('calendar_dates.txt'):
-                exceptions[(e.get('service_id'), e.get('date'))] = e.get('exception_type')
-            times = {}
-            for row in read('stop_times.txt'):
-                sid = row.get('stop_id')
-                if sid and row.get('trip_id') in trips:
-                    times.setdefault(sid, []).append(row)
-            indexed = []
-            for row in stops:
-                try:
-                    lat, lon = float(row['stop_lat']), float(row['stop_lon'])
-                    if not (-90 <= lat <= 90 and -180 <= lon <= 180): continue
-                    indexed.append((row,lat,lon))
-                except (KeyError, ValueError, TypeError): continue
-            result = dict(stops=indexed, routes=routes, trips=trips, agencies=agencies,
-                          calendars=calendars, exceptions=exceptions, times=times,
-                          feed_name=path.stem, updated_at=datetime.fromtimestamp(stat.st_mtime,timezone.utc).isoformat())
-            _GTFS_CACHE.update(identity=identity, data=result)
-            return result
+                raise ValueError('GTFS expanded data too large')
+        tmp = cache_file.with_suffix('.tmp')
+        tmp.write_bytes(payload)
+        tmp.replace(cache_file)
+    except Exception:
+        # A previous download is still usable only if its service calendar covers the requested day.
+        if not cache_file.is_file():
+            raise
+    return cache_file
+
+
+def _gtfs_parse(path, source):
+    stat = path.stat()
+    identity = (str(path.resolve()), stat.st_mtime_ns, stat.st_size)
+    cached = _GTFS_CACHE.get(source['id'])
+    if cached and cached['identity'] == identity:
+        return cached['feed']
+    if stat.st_size > _GTFS_MAX_ARCHIVE_BYTES:
+        raise ValueError('GTFS ZIP exceeds size limit')
+    with _gtfs_zipfile.ZipFile(path) as archive:
+        names = {n.rsplit('/', 1)[-1].lower(): n for n in archive.namelist() if not n.endswith('/')}
+        required = ('stops.txt', 'routes.txt', 'trips.txt', 'stop_times.txt')
+        if any(n not in names for n in required):
+            raise ValueError('GTFS required files are missing')
+        if sum(f.file_size for f in archive.infolist()) > _GTFS_MAX_UNCOMPRESSED:
+            raise ValueError('GTFS expanded data too large')
+        def read(name):
+            if name not in names:
+                return []
+            with archive.open(names[name]) as file:
+                return list(_gtfs_csv.DictReader(_gtfs_io.TextIOWrapper(file, encoding='utf-8-sig', newline='')))
+        indexed = []
+        for row in read('stops.txt'):
+            try:
+                lat, lon = float(row['stop_lat']), float(row['stop_lon'])
+                if -90 <= lat <= 90 and -180 <= lon <= 180:
+                    indexed.append((row, lat, lon))
+            except (KeyError, ValueError, TypeError):
+                continue
+        routes = {r['route_id']:r for r in read('routes.txt') if r.get('route_id')}
+        trips = {t['trip_id']:t for t in read('trips.txt') if t.get('trip_id')}
+        agencies = {a.get('agency_id',''):a for a in read('agency.txt')}
+        calendars = {c['service_id']:c for c in read('calendar.txt') if c.get('service_id')}
+        exceptions = {(e.get('service_id'),e.get('date')):e.get('exception_type') for e in read('calendar_dates.txt')}
+        times = {}
+        for row in read('stop_times.txt'):
+            sid = row.get('stop_id')
+            if sid and row.get('trip_id') in trips:
+                times.setdefault(sid,[]).append(row)
+        dates = [row.get('start_date','') for row in calendars.values()]
+        dates.extend(e[1] for e in exceptions if e[1])
+        ends = [row.get('end_date','') for row in calendars.values()]
+        ends.extend(e[1] for e in exceptions if e[1])
+        result = dict(stops=indexed, routes=routes, trips=trips, agencies=agencies,
+                      calendars=calendars, exceptions=exceptions, times=times,
+                      feed_name=source['name'], credit_url=source['credit_url'], license=source['license'],
+                      valid_from=min(dates) if dates else '', valid_until=max(ends) if ends else '')
+    _GTFS_CACHE[source['id']] = {'identity':identity, 'feed':result}
+    return result
 
 
 def _gtfs_active(feed, service, day):
     key = day.strftime('%Y%m%d')
-    override = feed['exceptions'].get((service, key))
+    override = feed['exceptions'].get((service,key))
     if override is not None:
         return override == '1'
-    calendar = feed['calendars'].get(service)
-    if not calendar or not (calendar.get('start_date','') <= key <= calendar.get('end_date','')):
-        return False
-    return calendar.get(day.strftime('%A').lower()) == '1'
+    cal = feed['calendars'].get(service)
+    return bool(cal and cal.get('start_date','') <= key <= cal.get('end_date','')
+                and cal.get(day.strftime('%A').lower()) == '1')
 
 
-def _gtfs_distance(a,b,c,d):
-    la1,la2 = _gtfs_math.radians(a),_gtfs_math.radians(c)
-    x = _gtfs_math.sin((la2-la1)/2)**2 + _gtfs_math.cos(la1)*_gtfs_math.cos(la2)*_gtfs_math.sin(_gtfs_math.radians(d-b)/2)**2
-    return 12742000 * _gtfs_math.asin(min(1,_gtfs_math.sqrt(x)))
+@app.get('/api/traffic/bus/timetable/sources')
+def get_gtfs_public_sources():
+    return {'auto_enabled': os.environ.get('GTFS_AUTO_PUBLIC','1') != '0',
+            'sources': [{key:value for key,value in src.items() if key not in ('url','latitude','longitude','radius_km')}
+                        for src in _GTFS_REMOTE_SOURCES],
+            'note': '公開データは各提供元の利用条件に従います。全国全路線を網羅するものではありません。'}
 
 
 @app.get('/api/traffic/bus/timetable')
-def get_gtfs_bus_timetable(latitude: float = Query(..., ge=-90, le=90),
-                           longitude: float = Query(..., ge=-180, le=180),
+def get_gtfs_bus_timetable(latitude: float = Query(...,ge=-90,le=90),
+                           longitude: float = Query(...,ge=-180,le=180),
                            day: Optional[date] = None):
-    try:
-        feed = _gtfs_load()
-    except (OSError, ValueError, _gtfs_zipfile.BadZipFile, KeyError) as error:
-        return {'state':'error', 'note':f'GTFSファイルを読み込めません: {type(error).__name__}', 'departures':[]}
-    if feed is None:
-        return {'state':'unavailable', 'note':'GTFS時刻表は未接続です。事業者の公式時刻表をご確認ください。', 'departures':[]}
     tz = _GTFSZoneInfo('Asia/Tokyo')
     requested = day or datetime.now(tz).date()
-    if abs((requested - datetime.now(tz).date()).days) > 30:
+    if abs((requested-datetime.now(tz).date()).days)>30:
         raise HTTPException(status_code=400, detail='検索日は前後30日以内を指定してください')
-    nearby = []
-    for stop, lat, lon in feed['stops']:
-        dist = _gtfs_distance(latitude,longitude,lat,lon)
-        if dist <= 180:
-            nearby.append((dist,stop))
-    nearby.sort(key=lambda x:x[0])
-    # OSM and GTFS often use slightly different stop positions. Restrict to 180m
-    # and surface the matched stop name so a user can validate the correspondence.
-    departures = []
-    for distance, stop in nearby[:12]:
-        for record in feed['times'].get(stop['stop_id'], []):
-            trip = feed['trips'].get(record['trip_id'],{})
-            if not _gtfs_active(feed,trip.get('service_id'),requested): continue
-            dep = record.get('departure_time') or record.get('arrival_time') or ''
-            bits = dep.split(':')
-            if len(bits) != 3: continue
-            try:
-                hh,mm,ss = (int(v) for v in bits)
-                if not(0<=hh<=47 and 0<=mm<60 and 0<=ss<60): continue
-            except ValueError: continue
-            route = feed['routes'].get(trip.get('route_id'),{})
-            agency = feed['agencies'].get(route.get('agency_id',''),{})
-            departures.append(dict(time=f'{hh:02d}:{mm:02d}', route=route.get('route_short_name') or route.get('route_long_name') or '系統未登録',
-                                   destination=trip.get('trip_headsign') or '行先未登録',
-                                   operator=agency.get('agency_name') or '事業者未登録',
-                                   stop=stop.get('stop_name') or '停留所名未登録',
-                                   distance_m=round(distance), source='GTFS Schedule'))
-    departures.sort(key=lambda r:r['time'])
-    return {'state':'ready' if departures else 'empty', 'date':requested.isoformat(),
-            'feed_name':feed['feed_name'], 'updated_at':feed['updated_at'],
-            'matched_stops':len(nearby), 'departures':departures[:120],
-            'note':('近隣のGTFS登録停留所に該当日の便がありません。' if not departures else
-                    '時刻はGTFS登録時刻です。リアルタイムの遅延・運休は反映されません。')}
+    sources = _gtfs_source_candidates(latitude,longitude)
+    if not sources:
+        return {'state':'unavailable', 'departures':[],
+                'note':'このエリアのGTFS時刻表はまだ未接続です。事業者の公式時刻表をご確認ください。',
+                'supported_areas':[s['region'] for s in _GTFS_REMOTE_SOURCES]}
+    departures, matches, failures, usable = [], 0, [], []
+    for src in sources:
+        try:
+            with _GTFS_LOCK:
+                path = src.get('path') or _gtfs_download_remote(src)
+                feed = _gtfs_parse(path,src)
+        except Exception as exc:
+            print('[GTFS] Unable to load',src['id'],type(exc).__name__,flush=True)
+            failures.append(src['name'])
+            continue
+        key = requested.strftime('%Y%m%d')
+        if not (feed['valid_from'] <= key <= feed['valid_until']):
+            continue
+        usable.append({'name':feed['feed_name'],'credit_url':feed['credit_url'],
+                       'license':feed['license'],'valid_until':feed['valid_until']})
+        nearby = []
+        for stop, lat, lon in feed['stops']:
+            distance = _gtfs_distance(latitude,longitude,lat,lon)
+            if distance <= 180:
+                nearby.append((distance,stop))
+        nearby.sort(key=lambda t:t[0])
+        matches += len(nearby)
+        for distance, stop in nearby[:12]:
+            for record in feed['times'].get(stop.get('stop_id'),[]):
+                trip = feed['trips'].get(record.get('trip_id'),{})
+                if not _gtfs_active(feed,trip.get('service_id'),requested):
+                    continue
+                stamp = record.get('departure_time') or record.get('arrival_time') or ''
+                parts = stamp.split(':')
+                try:
+                    if len(parts)!=3:continue
+                    hh,mm,ss = (int(t) for t in parts)
+                    if not (0<=hh<=47 and 0<=mm<60 and 0<=ss<60): continue
+                except ValueError:
+                    continue
+                route = feed['routes'].get(trip.get('route_id'),{})
+                agency = feed['agencies'].get(route.get('agency_id',''),{})
+                departures.append(dict(time=f'{hh:02d}:{mm:02d}',
+                    route=route.get('route_short_name') or route.get('route_long_name') or '系統未登録',
+                    destination=trip.get('trip_headsign') or '行先未登録',
+                    operator=agency.get('agency_name') or feed['feed_name'],
+                    stop=stop.get('stop_name') or '停留所名未登録',
+                    distance_m=round(distance),source=feed['feed_name']))
+    departures.sort(key=lambda row:(int(row['time'].split(':')[0]),int(row['time'].split(':')[1])))
+    note = ('時刻は公開GTFSに記録された予定時刻です。遅延・運休は反映されません。'
+            if departures else ('公開GTFSの取得に失敗しました。公式時刻表をご確認ください。'
+            if failures and not usable else '近隣の停留所に該当日のGTFS運行便がありません。公式時刻表をご確認ください。'))
+    return {'state':'ready' if departures else 'error' if failures and not usable else 'empty',
+            'date':requested.isoformat(),'departures':departures[:120],
+            'matched_stops':matches,'feeds':usable,'failed_sources':failures,
+            'feed_name':'・'.join(feed['name'] for feed in usable), 'note':note}

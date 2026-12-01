@@ -6965,6 +6965,8 @@ html body #appView #withlogFeedTabBar #tabMemoryMap:focus-visible {
 #trafficPage .traffic-bus-timetable-list{max-height:360px;overflow:auto;margin:9px 0}
 #trafficPage .traffic-bus-timetable-row{display:grid;grid-template-columns:65px minmax(0,1fr);gap:10px;padding:10px 6px;border-bottom:1px solid #574036}
 #trafficPage .traffic-bus-timetable-row strong{color:#ffb374;font-variant-numeric:tabular-nums}
+#trafficPage .traffic-bus-gtfs-credit{display:block;margin-top:8px;color:#d7bca7;font-size:10px}
+#trafficPage .traffic-bus-gtfs-credit a{color:#ffb374;text-decoration:underline}
 </style>
 </head>
 <body class="selection:bg-slate-900 selection:text-white">
@@ -16056,8 +16058,15 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
         output.replaceChildren();
         if (data.state !== 'ready') {
           output.append(node('p','',data.note || '該当する時刻表がありません。'));
+          if (data.supported_areas?.length) output.append(node('p','','公開GTFS自動連携の対応エリア：'+data.supported_areas.join('・')));
+          for (const feed of (data.feeds || [])) {
+            if (!feed.credit_url) continue;
+            const credit = node('a','traffic-bus-gtfs-credit',`${feed.name}（${feed.license}）の提供元 ↗`);
+            credit.href=feed.credit_url; credit.target='_blank'; credit.rel='noopener noreferrer';
+            output.append(credit);
+          }
         } else {
-          output.append(node('p','',`${data.date} ／ ${data.departures.length}件 ／ GTFS: ${data.feed_name}`));
+          output.append(node('p','',`${data.date} ／ ${data.departures.length}件 ／ 公開GTFS: ${data.feed_name}`));
           const matched = node('p','',`停留所は座標から180m以内で照合しています。事業者・乗り場と一致するかご確認ください。`);
           output.append(matched);
           const table = node('div','traffic-bus-timetable-list');
@@ -16067,6 +16076,15 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
             table.append(row);
           }
           output.append(table,node('p','',data.note || '時刻は予定時刻です。'));
+          for (const feed of (data.feeds || [])) {
+            const credit = node('p','traffic-bus-gtfs-credit',`データ提供：${feed.name} ／ ${feed.license}`);
+            if (feed.credit_url) {
+              const link = node('a','','提供元・利用条件を確認 ↗');
+              link.href = feed.credit_url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+              credit.append(' ／ ',link);
+            }
+            output.append(credit);
+          }
         }
       } catch (error) {
         if (request === busTimetableRequest && error.name !== 'AbortError')
