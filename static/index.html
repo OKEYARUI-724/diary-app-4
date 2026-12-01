@@ -6968,6 +6968,19 @@ html body #appView #withlogFeedTabBar #tabMemoryMap:focus-visible {
 #trafficPage .traffic-bus-gtfs-credit{display:block;margin-top:8px;color:#d7bca7;font-size:10px}
 #trafficPage .traffic-bus-gtfs-credit a{color:#ffb374;text-decoration:underline}
 </style>
+<style id="withlog-gtfs-health-style">
+#trafficPage .traffic-gtfs-health{margin:0 0 14px;padding:0 1px;color:#e9d7c9}
+#trafficPage #trafficGtfsSourcesToggle{background:#483127;color:#fff1e7;border:1px solid #73503b;border-radius:13px;padding:10px 14px;font-size:12px;font-weight:800;cursor:pointer}
+#trafficPage #trafficGtfsSourcesPanel{margin-top:10px;background:#241b19;border:1px solid #634536;border-radius:17px;padding:14px;color:#e7d3c4;font-size:12px}
+#trafficPage .traffic-gtfs-source-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid #544036;padding:11px 0}
+#trafficPage .traffic-gtfs-source-row:first-child{border-top:0}
+#trafficPage .traffic-gtfs-source-row strong{display:block;font-size:12px;color:#fff0e3}
+#trafficPage .traffic-gtfs-source-row small{display:block;margin-top:3px;color:#baa99e;font-size:11px}
+#trafficPage .traffic-gtfs-source-row button{padding:8px 10px;background:#ad7147;color:#fff;border:0;border-radius:10px;cursor:pointer;font-weight:800;font-size:11px}
+#trafficPage .traffic-gtfs-source-row button:disabled{opacity:.6;cursor:wait}
+#trafficPage .traffic-gtfs-health a{color:#ffb77e;text-decoration:underline}
+#trafficPage .traffic-gtfs-health .traffic-gtfs-status{flex-basis:100%;font-size:11px;color:#e2c9b9}
+</style>
 </head>
 <body class="selection:bg-slate-900 selection:text-white">
 
@@ -7214,6 +7227,10 @@ html body #appView #withlogFeedTabBar #tabMemoryMap:focus-visible {
           <div><h3>BUS EXPLORER <span class="traffic-bus-beta">地図データ</span></h3><p>OpenStreetMapに登録されたバス停・路線を地域から探す</p></div>
           <span class="traffic-bus-caption">時刻表は公開GTFS対応エリアのみ・運行状況と車両位置は未接続</span>
         </div>
+        <section class="traffic-gtfs-health" aria-label="公開GTFS接続確認">
+          <button id="trafficGtfsSourcesToggle" type="button" aria-expanded="false" aria-controls="trafficGtfsSourcesPanel">公開GTFSの接続状況を確認 ▾</button>
+          <div id="trafficGtfsSourcesPanel" class="hidden" aria-live="polite"></div>
+        </section>
         <div class="traffic-bus-tools">
           <label class="traffic-bus-area-label" for="trafficBusArea">エリアを選択</label>
           <select id="trafficBusArea" aria-label="地図のエリアを選択">
@@ -16537,6 +16554,55 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       () => busMsg('現在地を取得できませんでした。エリア選択または地図移動をご利用ください。'),
       {enableHighAccuracy: false, timeout: 10000, maximumAge: 300000}
     );
+  });
+})();
+</script>
+<script id="withlog-gtfs-health-script">
+(() => {
+  const toggle = document.getElementById('trafficGtfsSourcesToggle');
+  const panel = document.getElementById('trafficGtfsSourcesPanel');
+  if (!toggle || !panel) return;
+  const element = (tag, text, cls='') => { const e=document.createElement(tag); e.textContent=text; if(cls)e.className=cls; return e; };
+  let loaded=false;
+  toggle.addEventListener('click',async()=>{
+    const opening=panel.classList.contains('hidden');
+    panel.classList.toggle('hidden',!opening);
+    toggle.setAttribute('aria-expanded',String(opening));
+    if(!opening || loaded)return;
+    panel.textContent='GTFSの提供元一覧を確認しています…';
+    try{
+      const res=await fetch('/api/traffic/bus/timetable/sources',{cache:'no-store'});
+      if(!res.ok)throw new Error('HTTP '+res.status);
+      const info=await res.json();
+      panel.replaceChildren(element('p','接続候補の一覧です。実データ取得の成否は「接続確認」で個別に調べられます。'));
+      if(!info.hoda_enabled){
+        const note=element('p','HODA提供元は利用登録後に有効になります。');
+        const link=element('a','利用登録フォームを開く ↗');
+        link.href=info.hoda_registration_url;link.target='_blank';link.rel='noopener noreferrer';
+        note.append(' ',link);panel.append(note);
+      }
+      for(const src of (info.sources||[])){
+        const row=element('div','', 'traffic-gtfs-source-row');
+        const label=element('div','');
+        label.append(element('strong',src.name),element('small',src.region+' ／ '+(src.enabled?'接続候補':'利用登録待ち')));
+        const button=element('button',src.enabled?'接続確認':'登録待ち');
+        button.type='button';button.disabled=!src.enabled;
+        const status=element('div','', 'traffic-gtfs-status');
+        button.addEventListener('click',async()=>{
+          button.disabled=true;status.textContent='GTFSの取得・解析を確認中…';
+          try{
+            const r=await fetch('/api/traffic/bus/timetable/source-check/'+encodeURIComponent(src.id),{cache:'no-store'});
+            if(!r.ok)throw new Error('HTTP '+r.status);
+            const result=await r.json();
+            const labels={ready:'接続OK',out_of_date:'日付範囲外',error:'取得失敗',registration_required:'登録待ち',disabled:'無効'};
+            status.textContent=(labels[result.state]||result.state)+' — '+(result.note||'')+(result.valid_until?' ／ 有効期限: '+result.valid_until.slice(0,4)+'-'+result.valid_until.slice(4,6)+'-'+result.valid_until.slice(6):'');
+          }catch(e){status.textContent='接続確認に失敗しました。通信状態をご確認ください。';}
+          finally{button.disabled=false;}
+        });
+        row.append(label,button,status);panel.append(row);
+      }
+      loaded=true;
+    }catch(e){panel.textContent='提供元一覧を取得できませんでした。再度開いてお試しください。';}
   });
 })();
 </script>

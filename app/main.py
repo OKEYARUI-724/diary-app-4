@@ -4109,6 +4109,61 @@ _GTFS_REMOTE_SOURCES = (
 )
 
 
+# Hokkaido Open Data Platform (HODA): requires the provider's usage-purpose
+# registration before use. Do not fetch these feeds until the operator has
+# completed that registration and explicitly enabled them in Render.
+# Sources are an allowlist; clients cannot submit remote ZIP URLs.
+_GTFS_HODA_SOURCES = (
+    {
+        'id': 'hoda-chuo', 'name': '北海道中央バス', 'region': '北海道・札幌／小樽周辺',
+        'latitude': 43.065, 'longitude': 141.350, 'radius_km': 100,
+        'url': 'https://ckan.hoda.jp/dataset/24d1dd70-5395-4d6b-b41f-0d83e8eabdb9/resource/dbadfccc-670e-49b9-be77-c3f346ee3160/download/hokkaido_chuo.zip',
+        'credit_url': 'https://ckan.hoda.jp/dataset/gtfs-data/resource/dbadfccc-670e-49b9-be77-c3f346ee3160',
+        'license': 'CC BY 4.0', 'registration_required': True,
+    },
+    {
+        'id': 'hoda-express', 'name': '北海道の高速・都市間バス（共同運行事業者）',
+        'region': '北海道・主要都市間', 'latitude': 43.065, 'longitude': 141.350,
+        'radius_km': 460,
+        'url': 'https://ckan.hoda.jp/dataset/24d1dd70-5395-4d6b-b41f-0d83e8eabdb9/resource/ccfd2358-c804-4cfe-b4fe-278c3f035c64/download/hokkaido-express_bus.zip',
+        'credit_url': 'https://ckan.hoda.jp/dataset/gtfs-data',
+        'license': 'CC BY 4.0', 'registration_required': True,
+    },
+    {
+        'id': 'hoda-jotetsu', 'name': 'じょうてつバス', 'region': '北海道・札幌周辺',
+        'latitude': 43.05, 'longitude': 141.34, 'radius_km': 45,
+        'url': 'https://ckan.hoda.jp/dataset/24d1dd70-5395-4d6b-b41f-0d83e8eabdb9/resource/fef98fef-6fe2-472f-bde3-9d4f0a509a4a/download/joutetsu.zip',
+        'credit_url': 'https://ckan.hoda.jp/dataset/gtfs-data/resource/fef98fef-6fe2-472f-bde3-9d4f0a509a4a',
+        'license': 'CC BY 4.0', 'registration_required': True,
+    },
+)
+# The following two links are published by HODA with a CC BY licence.
+# They remain disabled until HODA usage registration is completed.
+_GTFS_HODA_SOURCES += (
+    {
+        'id': 'hoda-donan', 'name': '道南バス', 'region': '北海道・室蘭／苫小牧周辺',
+        'latitude': 42.35, 'longitude': 141.02, 'radius_km': 115,
+        'url': 'https://ckan.hoda.jp/dataset/24d1dd70-5395-4d6b-b41f-0d83e8eabdb9/resource/a70d369c-405c-4c25-996c-c70aa53682bc/download/dounan_bus.zip',
+        'credit_url': 'https://ckan.hoda.jp/dataset/gtfs-data/resource/a70d369c-405c-4c25-996c-c70aa53682bc',
+        'license': 'CC BY 4.0', 'registration_required': True,
+    },
+    {
+        'id': 'hoda-sorachi', 'name': '空知中央バス', 'region': '北海道・滝川／砂川周辺',
+        'latitude': 43.56, 'longitude': 141.91, 'radius_km': 60,
+        'url': 'https://ckan.hoda.jp/dataset/24d1dd70-5395-4d6b-b41f-0d83e8eabdb9/resource/671debb1-44c5-4dea-99eb-be693911c50c/download/sorachi_chuo_bus.zip',
+        'credit_url': 'https://ckan.hoda.jp/dataset/gtfs-data/resource/671debb1-44c5-4dea-99eb-be693911c50c',
+        'license': 'CC BY 4.0', 'registration_required': True,
+    },
+)
+_GTFS_HODA_REGISTER_URL = 'https://forms.gle/BhaWhWDUqnwm8WHq9'
+
+
+def _gtfs_hoda_enabled():
+    # Both controls must be explicit. The ODPT API key is not used here.
+    return (os.environ.get('GTFS_AUTO_PUBLIC', '1') != '0'
+            and os.environ.get('GTFS_HODA_REGISTERED', '0') == '1')
+
+
 def _gtfs_distance(a, b, c, d):
     la1, la2 = _gtfs_math.radians(a), _gtfs_math.radians(c)
     x = (_gtfs_math.sin((la2-la1)/2)**2 + _gtfs_math.cos(la1)*_gtfs_math.cos(la2)
@@ -4131,6 +4186,10 @@ def _gtfs_source_candidates(lat, lon):
                            'path': file, 'credit_url': '', 'license': 'フィード提供元の条件に従う'})
     if os.environ.get('GTFS_AUTO_PUBLIC', '1') != '0':
         for source in _GTFS_REMOTE_SOURCES:
+            if _gtfs_distance(lat, lon, source['latitude'], source['longitude']) <= source['radius_km'] * 1000:
+                result.append(source)
+    if _gtfs_hoda_enabled():
+        for source in _GTFS_HODA_SOURCES:
             if _gtfs_distance(lat, lon, source['latitude'], source['longitude']) <= source['radius_km'] * 1000:
                 result.append(source)
     return result
@@ -4231,10 +4290,59 @@ def _gtfs_active(feed, service, day):
 
 @app.get('/api/traffic/bus/timetable/sources')
 def get_gtfs_public_sources():
-    return {'auto_enabled': os.environ.get('GTFS_AUTO_PUBLIC','1') != '0',
-            'sources': [{key:value for key,value in src.items() if key not in ('url','latitude','longitude','radius_km')}
-                        for src in _GTFS_REMOTE_SOURCES],
-            'note': '公開データは各提供元の利用条件に従います。全国全路線を網羅するものではありません。'}
+    def public_source(src, enabled=True):
+        return {**{key: value for key, value in src.items()
+                   if key not in ('url', 'latitude', 'longitude', 'radius_km')},
+                'enabled': enabled, 'coverage': '対象地域周辺（全路線保証なし）'}
+    return {'auto_enabled': os.environ.get('GTFS_AUTO_PUBLIC', '1') != '0',
+            'hoda_enabled': _gtfs_hoda_enabled(),
+            'hoda_registration_url': _GTFS_HODA_REGISTER_URL,
+            'sources': [public_source(src) for src in _GTFS_REMOTE_SOURCES]
+                       + [public_source(src, _gtfs_hoda_enabled()) for src in _GTFS_HODA_SOURCES],
+            'note': ('HODA配布GTFSは利用前登録が必要です。登録後にRenderで '
+                     'GTFS_HODA_REGISTERED=1 を設定してください。公開データでも最新運行状況とは限りません。') }
+
+
+# On-demand feed diagnostics. No arbitrary URLs are accepted by this endpoint.
+# Checks are cached to avoid repeated downloads from public servers.
+_GTFS_STATUS_CACHE = {}
+_GTFS_STATUS_TTL = 600
+
+@app.get('/api/traffic/bus/timetable/source-check/{source_id}')
+def check_gtfs_source(source_id: str):
+    sources = {src['id']: src for src in (*_GTFS_REMOTE_SOURCES, *_GTFS_HODA_SOURCES)}
+    src = sources.get(source_id)
+    if src is None:
+        raise HTTPException(status_code=404, detail='GTFS提供元が見つかりません')
+    if src.get('registration_required') and not _gtfs_hoda_enabled():
+        return {'id':source_id, 'state':'registration_required',
+                'note':'HODAの利用登録とRenderでのGTFS_HODA_REGISTERED=1の設定が必要です。',
+                'registration_url':_GTFS_HODA_REGISTER_URL}
+    if os.environ.get('GTFS_AUTO_PUBLIC','1') == '0':
+        return {'id':source_id,'state':'disabled','note':'GTFS_AUTO_PUBLIC=0で公開フィード取得が無効です。'}
+    now = time.monotonic()
+    with _GTFS_LOCK:
+        cached = _GTFS_STATUS_CACHE.get(source_id)
+        if cached and now - cached['checked_at'] < _GTFS_STATUS_TTL:
+            return {**cached['result'], 'cached':True}
+        try:
+            path = _gtfs_download_remote(src)
+            feed = _gtfs_parse(path,src)
+            today = datetime.now(_GTFSZoneInfo('Asia/Tokyo')).strftime('%Y%m%d')
+            start, end = feed['valid_from'], feed['valid_until']
+            valid = bool(start and end and start <= today <= end)
+            result = {'id':source_id,'state':'ready' if valid else 'out_of_date',
+                'valid_from':start or None,'valid_until':end or None,
+                'stop_count':len(feed['stops']),'route_count':len(feed['routes']),
+                'note':'GTFSを読み込めました。時刻は予定情報です。' if valid else '取得できましたが、本日は運行カレンダーの範囲外です。',
+                'checked_on':datetime.now(timezone.utc).isoformat(), 'cached':False}
+        except Exception as exc:
+            print('[GTFS CHECK]',source_id,type(exc).__name__,flush=True)
+            result = {'id':source_id,'state':'error',
+                'note':'GTFS ZIPを取得または解析できませんでした。配布元やRenderログを確認してください。',
+                'checked_on':datetime.now(timezone.utc).isoformat(),'cached':False}
+        _GTFS_STATUS_CACHE[source_id] = {'checked_at':time.monotonic(),'result':result}
+        return result
 
 
 @app.get('/api/traffic/bus/timetable')
@@ -4249,7 +4357,8 @@ def get_gtfs_bus_timetable(latitude: float = Query(...,ge=-90,le=90),
     if not sources:
         return {'state':'unavailable', 'departures':[],
                 'note':'このエリアのGTFS時刻表はまだ未接続です。事業者の公式時刻表をご確認ください。',
-                'supported_areas':[s['region'] for s in _GTFS_REMOTE_SOURCES]}
+                'supported_areas':[s['region'] for s in _GTFS_REMOTE_SOURCES],
+                'registration_url': _GTFS_HODA_REGISTER_URL}
     departures, matches, failures, usable = [], 0, [], []
     for src in sources:
         try:
