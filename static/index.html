@@ -6955,6 +6955,17 @@ html body #appView #withlogFeedTabBar #tabMemoryMap:focus-visible {
 #trafficPage .traffic-bus-directory .traffic-bus-detail-link{margin:0 4px 6px}
 @media(max-width:640px){#trafficPage .traffic-bus-kind-switch button{flex-basis:44%}}
 </style>
+<style id="withlog-gtfs-timetable-style">
+#trafficPage .traffic-bus-timetable{margin:16px 0;padding:16px;border:1px solid #6e4934;border-radius:18px;background:#291f1c;color:#f6e9dd}
+#trafficPage .traffic-bus-timetable-controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0}
+#trafficPage .traffic-bus-day{width:auto;min-width:160px;padding:9px 12px;color:#f6e9dd!important;background:#3d2b23!important;border:1px solid #845636!important}
+#trafficPage .traffic-bus-timetable-button{border:0;border-radius:10px;background:#ca824b!important;color:#fff!important;padding:10px 17px;font-size:12px;font-weight:800}
+#trafficPage .traffic-bus-timetable-button:disabled{opacity:.5}
+#trafficPage .traffic-bus-timetable-output{font-size:11px;line-height:1.8;color:#dfc8b8}
+#trafficPage .traffic-bus-timetable-list{max-height:360px;overflow:auto;margin:9px 0}
+#trafficPage .traffic-bus-timetable-row{display:grid;grid-template-columns:65px minmax(0,1fr);gap:10px;padding:10px 6px;border-bottom:1px solid #574036}
+#trafficPage .traffic-bus-timetable-row strong{color:#ffb374;font-variant-numeric:tabular-nums}
+</style>
 </head>
 <body class="selection:bg-slate-900 selection:text-white">
 
@@ -7199,7 +7210,7 @@ html body #appView #withlogFeedTabBar #tabMemoryMap:focus-visible {
       <section id="trafficBusPanel" class="hidden" aria-label="バス停・路線の地図検索">
         <div class="traffic-toolbar">
           <div><h3>BUS EXPLORER <span class="traffic-bus-beta">地図データ</span></h3><p>OpenStreetMapに登録されたバス停・路線を地域から探す</p></div>
-          <span class="traffic-bus-caption">時刻表・運行状況・車両位置は未接続</span>
+          <span class="traffic-bus-caption">時刻表は公開GTFS対応エリアのみ・運行状況と車両位置は未接続</span>
         </div>
         <div class="traffic-bus-tools">
           <label class="traffic-bus-area-label" for="trafficBusArea">エリアを選択</label>
@@ -15756,6 +15767,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
   // can still resolve after an area change; sequence IDs keep them from restoring
   // old stops or route geometry on the new map.
   function resetBusAreaResults(message) {
+    cancelBusTimetable();
     busRequestId++;
     busController?.abort();
     busController = null;
@@ -16002,7 +16014,73 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     }
     return list;
   }
+  let busTimetableRequest = 0;
+  let busTimetableController = null;
+  function cancelBusTimetable() {
+    busTimetableRequest++;
+    busTimetableController?.abort();
+    busTimetableController = null;
+  }
+  function attachBusTimetable(stop, host) {
+    const section = node('section', 'traffic-bus-timetable');
+    const heading = node('h5', 'traffic-bus-subheading', 'GTFS 時刻表');
+    const controls = node('div', 'traffic-bus-timetable-controls');
+    const day = node('input', 'traffic-bus-day');
+    day.type = 'date';
+    const now = new Date();
+    const japaneseDate = new Date(now.toLocaleString('en-US', {timeZone:'Asia/Tokyo'}));
+    const fmt = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+    day.value = fmt(japaneseDate);
+    const button = node('button', 'traffic-bus-timetable-button', '時刻表を表示');
+    button.type = 'button';
+    const output = node('div','traffic-bus-timetable-output');
+    output.textContent = '公開GTFSデータが接続されている停留所で発車時刻を確認できます。';
+    controls.append(day,button);
+    const official = node('a','traffic-bus-detail-link','公式時刻表を検索 ↗');
+    official.href = 'https://www.google.com/search?q=' + encodeURIComponent([stop.name,stop.operator,'バス停 公式 時刻表'].filter(Boolean).join(' '));
+    official.target = '_blank'; official.rel = 'noopener noreferrer';
+    section.append(heading,controls,output,official);
+    host.append(section);
+    const load = async () => {
+      cancelBusTimetable();
+      const request = busTimetableRequest;
+      busTimetableController = new AbortController();
+      button.disabled = true;
+      output.textContent = '時刻表を確認中…';
+      try {
+        const query = new URLSearchParams({latitude:String(stop.lat), longitude:String(stop.lon),day:day.value});
+        const response = await fetch('/api/traffic/bus/timetable?' + query, {signal:busTimetableController.signal,cache:'no-store'});
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        if (request !== busTimetableRequest || !section.isConnected) return;
+        output.replaceChildren();
+        if (data.state !== 'ready') {
+          output.append(node('p','',data.note || '該当する時刻表がありません。'));
+        } else {
+          output.append(node('p','',`${data.date} ／ ${data.departures.length}件 ／ GTFS: ${data.feed_name}`));
+          const matched = node('p','',`停留所は座標から180m以内で照合しています。事業者・乗り場と一致するかご確認ください。`);
+          output.append(matched);
+          const table = node('div','traffic-bus-timetable-list');
+          for (const departure of data.departures) {
+            const row = node('div','traffic-bus-timetable-row');
+            row.append(node('strong','',departure.time),node('span','',`${departure.route} ／ ${departure.destination} ／ ${departure.stop} (${departure.operator})`));
+            table.append(row);
+          }
+          output.append(table,node('p','',data.note || '時刻は予定時刻です。'));
+        }
+      } catch (error) {
+        if (request === busTimetableRequest && error.name !== 'AbortError')
+          output.textContent = '時刻表の取得に失敗しました。通信状態をご確認ください。';
+      } finally {
+        if (request === busTimetableRequest) button.disabled = false;
+      }
+    };
+    button.addEventListener('click', () => void load());
+    day.addEventListener('change', () => void load());
+    void load();
+  }
   function showBusDetail(item, type = 'stop') {
+    cancelBusTimetable();
     const host = $('trafficBusDetail');
     host.replaceChildren();
     updateBusGoogleDirections(type === 'route' ? item : null);
@@ -16075,9 +16153,10 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
         host.append(returnBtn);
       }
     }
+    if (type === 'stop' && Number.isFinite(item.lat) && Number.isFinite(item.lon)) attachBusTimetable(item, host);
     const cells = node('div', 'traffic-bus-info-grid');
     cells.append(
-      busInfoBox('時刻表', '未接続です。停留所・事業者の公式時刻表をご確認ください。'),
+      busInfoBox('時刻表', '公開GTFSが接続済みの停留所は上部に発車時刻を表示します。未接続の場合は公式時刻表をご確認ください。'),
       busInfoBox('運行情報', '遅延・運休などの実データは未接続です。'),
       busInfoBox('バスの現在位置', '車両位置のリアルタイムデータは未接続です。')
     );
@@ -16398,6 +16477,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
   // downloaded area data. Clear both the Leaflet popup and route overlay so
   // switching from a bus stop to a route tab cannot leave stale map labels.
   function clearBusSelectionOnTabChange() {
+    cancelBusTimetable();
     clearBusRoute(); // aborts any in-flight route geometry request as well
     busMap?.closePopup();
     busSelectedId = null;
