@@ -4106,6 +4106,28 @@ _GTFS_REMOTE_SOURCES = (
         'credit_url': 'https://gtfs-data.jp/search?target_feed=kasugacity%2Ayayoi_kasuga',
         'license': 'CC BY 4.0',
     },
+    # Kanto public GTFS: independently licensed, no ODPT account required.
+    {
+        'id': 'tachikawa-kururin', 'name': '立川市くるりんバス', 'region': '東京都・立川／昭島周辺',
+        'latitude': 35.7138, 'longitude': 139.4079, 'radius_km': 18,
+        'url': 'https://api.gtfs-data.jp/v2/organizations/tachikawacity/feeds/kururinbus/files/feed.zip?rid=current',
+        'credit_url': 'https://gtfs-data.jp/search?target_feed=tachikawacity%2Akururinbus',
+        'license': 'CC BY 4.0',
+    },
+    {
+        'id': 'mizuho-community', 'name': '瑞穂町コミュニティバス', 'region': '東京都・瑞穂町／羽村周辺',
+        'latitude': 35.7719, 'longitude': 139.3548, 'radius_km': 18,
+        'url': 'https://api.gtfs-data.jp/v2/organizations/mizuhotown/feeds/communitybus/files/feed.zip?rid=current',
+        'credit_url': 'https://gtfs-data.jp/search?target_feed=mizuhotown%2Acommunitybus',
+        'license': 'CC BY 4.0',
+    },
+    {
+        'id': 'katori-junkan', 'name': '香取市循環バス', 'region': '千葉県・香取／佐原周辺',
+        'latitude': 35.8978, 'longitude': 140.4994, 'radius_km': 25,
+        'url': 'https://api.gtfs-data.jp/v2/organizations/katoricity/feeds/katori-junkan/files/feed.zip?rid=current',
+        'credit_url': 'https://gtfs-data.jp/search?target_feed=katoricity%2Akatori-junkan',
+        'license': 'CC0 1.0',
+    },
 )
 
 
@@ -4403,10 +4425,28 @@ def get_gtfs_bus_timetable(latitude: float = Query(...,ge=-90,le=90),
                     stop=stop.get('stop_name') or '停留所名未登録',
                     distance_m=round(distance),source=feed['feed_name']))
     departures.sort(key=lambda row:(int(row['time'].split(':')[0]),int(row['time'].split(':')[1])))
+    # Calculate the next scheduled departure using the entire result set, before
+    # truncating rows for the timetable UI. GTFS hours 24-47 belong to the
+    # following calendar day relative to the selected service date.
+    now_jst = datetime.now(tz)
+    next_departure = None
+    if requested == now_jst.date():
+        service_midnight = datetime.combine(requested, datetime.min.time(), tzinfo=tz)
+        for item in departures:
+            hour, minute = (int(n) for n in item['time'].split(':'))
+            departure_at = service_midnight + timedelta(hours=hour, minutes=minute)
+            if departure_at >= now_jst:
+                next_departure = {
+                    'time': item['time'], 'route': item['route'],
+                    'destination': item['destination'], 'stop': item['stop'],
+                    'departure_at': departure_at.isoformat(),
+                }
+                break
     note = ('時刻は公開GTFSに記録された予定時刻です。遅延・運休は反映されません。'
             if departures else ('公開GTFSの取得に失敗しました。公式時刻表をご確認ください。'
             if failures and not usable else '近隣の停留所に該当日のGTFS運行便がありません。公式時刻表をご確認ください。'))
     return {'state':'ready' if departures else 'error' if failures and not usable else 'empty',
             'date':requested.isoformat(),'departures':departures[:120],
+            'next_departure': next_departure, 'timezone': 'Asia/Tokyo',
             'matched_stops':matches,'feeds':usable,'failed_sources':failures,
             'feed_name':'・'.join(feed['name'] for feed in usable), 'note':note}

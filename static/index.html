@@ -6962,6 +6962,9 @@ html body #appView #withlogFeedTabBar #tabMemoryMap:focus-visible {
 #trafficPage .traffic-bus-timetable-button{border:0;border-radius:10px;background:#ca824b!important;color:#fff!important;padding:10px 17px;font-size:12px;font-weight:800}
 #trafficPage .traffic-bus-timetable-button:disabled{opacity:.5}
 #trafficPage .traffic-bus-timetable-output{font-size:11px;line-height:1.8;color:#dfc8b8}
+#trafficPage .traffic-bus-next{padding:12px 14px;margin:8px 0 12px;background:#463024;border:1px solid #b47749;border-radius:12px;color:#ffe5ce}
+#trafficPage .traffic-bus-next strong{color:#ffb374;font-size:20px;display:block;line-height:1.6;font-variant-numeric:tabular-nums}
+#trafficPage .traffic-bus-next small{font-size:11px;color:#e2c1a8}
 #trafficPage .traffic-bus-timetable-list{max-height:360px;overflow:auto;margin:9px 0}
 #trafficPage .traffic-bus-timetable-row{display:grid;grid-template-columns:65px minmax(0,1fr);gap:10px;padding:10px 6px;border-bottom:1px solid #574036}
 #trafficPage .traffic-bus-timetable-row strong{color:#ffb374;font-variant-numeric:tabular-nums}
@@ -16060,7 +16063,40 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     official.target = '_blank'; official.rel = 'noopener noreferrer';
     section.append(heading,controls,output,official);
     host.append(section);
+    let countdownTimer = null;
+    const clearCountdown = () => {
+      if (countdownTimer !== null) { clearInterval(countdownTimer); countdownTimer = null; }
+    };
+    const showNextDeparture = (data) => {
+      clearCountdown();
+      const card = node('div','traffic-bus-next');
+      if (data.date !== fmt(new Date(new Date().toLocaleString('en-US', {timeZone:'Asia/Tokyo'})))) {
+        card.textContent = '選択日の時刻表です。次の発車カウントダウンは本日のみ表示します。';
+        output.append(card);
+        return;
+      }
+      const next = data.next_departure;
+      if (!next?.departure_at) {
+        card.textContent = 'この停留所周辺で、本日これ以降の発車予定は見つかりませんでした。';
+        output.append(card);
+        return;
+      }
+      const headline = node('strong');
+      const description = node('small','',`${next.time}発 ／ ${next.route} ／ ${next.destination} ／ ${next.stop}`);
+      card.append(headline,description);
+      output.append(card);
+      const target = Date.parse(next.departure_at);
+      const update = () => {
+        if (!card.isConnected) { clearCountdown(); return; }
+        const minutes = Math.ceil((target - Date.now()) / 60000);
+        headline.textContent = minutes > 0 ? `次の発車まで あと${minutes}分` :
+          minutes === 0 ? 'まもなく発車予定' : '表示した発車時刻を過ぎました（再読み込みで更新）';
+      };
+      update();
+      countdownTimer = setInterval(update,60000);
+    };
     const load = async () => {
+      clearCountdown();
       cancelBusTimetable();
       const request = busTimetableRequest;
       busTimetableController = new AbortController();
@@ -16084,6 +16120,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
           }
         } else {
           output.append(node('p','',`${data.date} ／ ${data.departures.length}件 ／ 公開GTFS: ${data.feed_name}`));
+          showNextDeparture(data);
           const matched = node('p','',`停留所は座標から180m以内で照合しています。事業者・乗り場と一致するかご確認ください。`);
           output.append(matched);
           const table = node('div','traffic-bus-timetable-list');
