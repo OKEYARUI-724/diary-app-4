@@ -7247,6 +7247,15 @@ html body #appView #withlogFeedTabBar #tabMemoryMap:focus-visible {
           <button id="trafficGtfsSourcesToggle" type="button" aria-expanded="false" aria-controls="trafficGtfsSourcesPanel">公開GTFSの接続状況を確認 ▾</button>
           <div id="trafficGtfsSourcesPanel" class="hidden" aria-live="polite"></div>
         </section>
+        <section class="traffic-odpt-bus" aria-label="ODPTバス停・時刻表検索">
+          <div class="traffic-odpt-bus-head"><strong>ODPT バス時刻表</strong><span>対応事業者の登録停留所を検索</span></div>
+          <form id="trafficOdptBusForm" class="traffic-odpt-bus-form">
+            <input id="trafficOdptBusQuery" type="search" minlength="2" maxlength="80" placeholder="停留所名（例：東京駅）" aria-label="ODPTで検索するバス停名" required>
+            <button type="submit">ODPTで検索</button>
+          </form>
+          <div id="trafficOdptBusStatus" role="status" aria-live="polite">停留所名を入力してください。OSMやGTFSの検索には影響しません。</div>
+          <div id="trafficOdptBusResults" class="traffic-odpt-bus-results"></div>
+        </section>
         <div class="traffic-bus-tools">
           <label class="traffic-bus-area-label" for="trafficBusArea">エリアを選択</label>
           <select id="trafficBusArea" aria-label="地図のエリアを選択">
@@ -16734,6 +16743,92 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       }
       loaded=true;
     }catch(e){panel.textContent='提供元一覧を取得できませんでした。再度開いてお試しください。';}
+  });
+})();
+</script>
+<style id="withlog-odpt-bus-style">
+#trafficPage .traffic-odpt-bus{margin:14px 0 18px;padding:16px;border:1px solid #78533c;border-radius:18px;background:#2a1c18;color:#f5e8de}
+#trafficPage .traffic-odpt-bus-head{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:12px}
+#trafficPage .traffic-odpt-bus-head span{font-size:11px;opacity:.75}
+#trafficPage .traffic-odpt-bus-form{display:flex;gap:8px;flex-wrap:wrap}
+#trafficPage #trafficOdptBusQuery{flex:1;min-width:180px;border-radius:12px!important;padding:10px!important;background:#422e25!important;color:#fff!important}
+#trafficPage .traffic-odpt-bus-form button,#trafficPage .odpt-bus-stop{padding:10px 13px;border-radius:12px!important;background:#b9784c!important;color:#fff!important;border:0!important;cursor:pointer}
+#trafficPage #trafficOdptBusStatus{font-size:11px;margin-top:10px;line-height:1.6;color:#dfc4b5}
+#trafficPage .traffic-odpt-bus-results{margin-top:10px;display:grid;gap:8px}
+#trafficPage .odpt-bus-stop{text-align:left;background:#443026!important;width:100%}
+#trafficPage .odpt-bus-timegrid{display:flex;gap:7px;flex-wrap:wrap;margin:9px 0}
+#trafficPage .odpt-bus-time{background:#513a2d;padding:6px 9px;border-radius:8px;font-size:12px}
+#trafficPage .odpt-bus-calendar{margin-top:12px;font-size:12px;font-weight:800}
+</style>
+<script id="withlog-odpt-bus-script">
+(() => {
+  const $ = id => document.getElementById(id);
+  const form = $('trafficOdptBusForm');
+  if (!form) return;
+  const status = $('trafficOdptBusStatus');
+  const results = $('trafficOdptBusResults');
+  let sequence = 0;
+  const make = (tag, cls, content) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (content != null) n.textContent = String(content);
+    return n;
+  };
+  const stateText = state => ({unconfigured:'ODPT APIキーが未設定です。',auth_error:'ODPT認証に失敗しました。',forbidden:'ODPTの利用権限がありません。',error:'ODPTとの通信に失敗しました。'})[state] || '取得できませんでした。';
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const term = $('trafficOdptBusQuery').value.trim();
+    if (term.length < 2) return;
+    const myTurn = ++sequence;
+    results.replaceChildren();
+    status.textContent = 'ODPTの停留所を検索しています…';
+    try {
+      const response = await fetch('/api/traffic/bus/odpt/stops?q=' + encodeURIComponent(term), {cache:'no-store'});
+      if (!response.ok) throw Error('HTTP '+ response.status);
+      const data = await response.json();
+      if (sequence !== myTurn) return;
+      if (data.state !== 'ready') {status.textContent = stateText(data.state);return;}
+      const list = Array.isArray(data.items) ? data.items : [];
+      status.textContent = `${list.length}件の登録停留所。ODPTにない停留所は従来のOSM・GTFS検索をご利用ください。`;
+      if (!list.length) return;
+      for (const stop of list) {
+        const btn = make('button','odpt-bus-stop',`${stop.name} ／ ${stop.operator || '事業者未登録'} ${stop.pole_number || ''}`);
+        btn.type='button';
+        btn.addEventListener('click', async () => {
+          const current = ++sequence;
+          results.replaceChildren(btn);
+          status.textContent = 'ODPTの時刻表を取得しています…';
+          try {
+            const res = await fetch('/api/traffic/bus/odpt/timetable?pole_id=' + encodeURIComponent(stop.id),{cache:'no-store'});
+            if (!res.ok) throw Error('HTTP '+res.status);
+            const body = await res.json();
+            if (current !== sequence) return;
+            if (body.state !== 'ready') {status.textContent=stateText(body.state);return;}
+            const entries = Array.isArray(body.items) ? body.items : [];
+            status.textContent = `${stop.name}：${entries.length}件の予定発車時刻（曜日区分別）。実運行・遅延は反映されません。`;
+            if (!entries.length) return;
+            const groups = new Map();
+            for (const entry of entries) {
+              const key=entry.calendar || '運行日区分未登録';
+              if (!groups.has(key)) groups.set(key,[]);
+              groups.get(key).push(entry);
+            }
+            for (const [calendar, rows] of groups) {
+              results.append(make('div','odpt-bus-calendar',calendar));
+              const wrap = make('div','odpt-bus-timegrid');
+              for (const item of rows.slice(0,80)) {
+                const tag = make('div','odpt-bus-time',`${item.time} ${item.destination || ''}`);
+                tag.title = item.route || '';
+                wrap.append(tag);
+              }
+              results.append(wrap);
+            }
+            results.append(make('small','', '曜日区分と運行日の照合は未実装です。乗車前に事業者の公式時刻表を確認してください。'));
+          } catch (_) {if (current===sequence) status.textContent='時刻表を取得できませんでした。';}
+        });
+        results.append(btn);
+      }
+    } catch (_) {if (myTurn===sequence) status.textContent='停留所検索に失敗しました。';}
   });
 })();
 </script>

@@ -3486,6 +3486,116 @@ def get_traffic_odpt_status():
             'updated_at': result.get('updated_at'),
             'message': messages.get(state, '状態を確認できませんでした。')}
 
+# ODPT bus stop and timetable search. This remains separate from OSM/GTFS.
+# Query only a specific named stop, avoiding whole-network downloads.
+_odpt_bus_lock = threading.Lock()
+_odpt_bus_cache = {}
+_ODPT_BUS_TTL = 600
+
+
+def _odpt_bus_fetch(kind, filters):
+    key = os.getenv('ODPT_API_KEY', '').strip()
+    if not key:
+        return 'unconfigured', []
+    if kind not in ('BusstopPole', 'BusstopPoleTimetable'):
+        return 'error', []
+    cache_key = (kind, tuple(sorted(filters.items())))
+    with _odpt_bus_lock:
+        existing = _odpt_bus_cache.get(cache_key)
+        if existing and time.monotonic() - existing[0] < _ODPT_BUS_TTL:
+            return existing[1], existing[2]
+        params = _traffic_urlparse.urlencode({**filters, 'acl:consumerKey': key})
+        request = _traffic_urlreq.Request(
+            'https://api.odpt.org/api/v4/odpt:' + kind + '?' + params,
+            headers={'Accept': 'application/json', 'User-Agent': 'WITHLOG/1.0'})
+        try:
+            with _traffic_urlreq.urlopen(request, timeout=12) as resp:
+                raw = resp.read(3000001)
+            if len(raw) > 3000000:
+                raise ValueError('Response limit exceeded')
+            result = json.loads(raw)
+            if not isinstance(result, list):
+                raise ValueError('Unexpected ODPT bus response')
+            state = 'ready'
+        except (_TrafficHTTPError, _TrafficURLError, ValueError, TimeoutError, OSError) as exc:
+            code = getattr(exc, 'code', None)
+            state = 'auth_error' if code == 401 else 'forbidden' if code == 403 else 'error'
+            result = []
+            # Never log the request URL: it contains the consumer key.
+            print(f'[ODPT BUS] {kind}: {type(exc).__name__} status={code or "n/a"}', flush=True)
+        if len(_odpt_bus_cache) > 100:
+            _odpt_bus_cache.clear()
+        _odpt_bus_cache[cache_key] = (time.monotonic(), state, result)
+        return state, result
+
+
+def _odpt_bus_text(v):
+    if isinstance(v, dict):
+        return str(v.get('ja') or v.get('en') or '')[:160]
+    return str(v or '')[:160]
+
+
+@app.get('/api/traffic/bus/odpt/stops')
+def get_odpt_bus_stops(q: str = Query(..., min_length=2, max_length=80)):
+    name = q.strip()
+    if not name:
+        raise HTTPException(400, '停留所名を入力してください')
+    state, raw = _odpt_bus_fetch('BusstopPole', {'dc:title': name})
+    stops = []
+    for record in raw[:200]:
+        if not isinstance(record, dict):
+            continue
+        stop_id = str(record.get('owl:sameAs') or '')
+        if not stop_id.startswith('odpt.BusstopPole:'):
+            continue
+        title = _odpt_bus_text(record.get('dc:title'))
+        if not title:
+            continue
+        stops.append({
+            'id': stop_id, 'name': title,
+            'operator': _odpt_bus_text(record.get('odpt:operator')),
+            'pole_number': _odpt_bus_text(record.get('odpt:busstopPoleNumber')),
+            'lat': record.get('geo:lat') if isinstance(record.get('geo:lat'), (int, float)) else None,
+            'lon': record.get('geo:long') if isinstance(record.get('geo:long'), (int, float)) else None,
+        })
+    return {'state': state, 'items': stops, 'source': 'ODPT',
+            'note': 'ODPTに登録された停留所のみ検索できます。全事業者を網羅するものではありません。'}
+
+
+@app.get('/api/traffic/bus/odpt/timetable')
+def get_odpt_bus_timetable(pole_id: str = Query(..., max_length=220)):
+    if not re.fullmatch(r'odpt\.BusstopPole:[A-Za-z0-9_.:-]+', pole_id):
+        raise HTTPException(400, '停留所IDが不正です')
+    state, raw = _odpt_bus_fetch('BusstopPoleTimetable', {'odpt:busstopPole': pole_id})
+    entries = []
+    for rec in raw[:120]:
+        if not isinstance(rec, dict):
+            continue
+        calendar = _odpt_bus_text(rec.get('odpt:calendar'))
+        title = _odpt_bus_text(rec.get('dc:title'))
+        operator = _odpt_bus_text(rec.get('odpt:operator'))
+        for row in (rec.get('odpt:busstopPoleTimetableObject') or [])[:350]:
+            if not isinstance(row, dict):
+                continue
+            departure = _odpt_bus_text(row.get('odpt:departureTime'))
+            if not re.fullmatch(r'\d{1,2}:\d{2}', departure):
+                continue
+            entries.append({
+                'time': departure,
+                'destination': _odpt_bus_text(row.get('odpt:destinationSign')),
+                'route': _odpt_bus_text(row.get('odpt:busroutePattern')) or title,
+                'calendar': calendar,
+                'operator': operator,
+            })
+            if len(entries) >= 600:
+                break
+        if len(entries) >= 600:
+            break
+    entries.sort(key=lambda x: (int(x['time'].split(':')[0]), int(x['time'].split(':')[1])))
+    return {'state': state, 'items': entries, 'source': 'ODPT',
+            'note': '曜日区分ごとの予定時刻です。選択日の運行便を保証するものではありません。'}
+
+
 # TRAFFIC / BUS: Key-free, read-only OpenStreetMap stop and route discovery.
 # This is static, user-maintained map data, NOT live service status or a timetable.
 # Public Overpass is a shared resource: queries are small, cached, and globally limited.
