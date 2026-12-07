@@ -7234,6 +7234,7 @@ html body #appView #withlogFeedTabBar #tabMemoryMap:focus-visible {
       </div>
       <div id="trafficRailPanel">
         <div class="traffic-toolbar"><div><h3>鉄道運行情報</h3><p>ODPTで取得できる対応路線の運行情報</p></div><input id="trafficSearch" type="search" placeholder="事業者・路線名で検索" aria-label="事業者・路線名で検索"></div>
+        <div class="traffic-odpt-diagnostic"><button id="trafficOdptCheck" type="button">ODPT接続を確認</button><span id="trafficOdptCheckResult" role="status" aria-live="polite">APIキーはサーバー側で保護されています。</span></div>
         <div id="trafficSummary" class="traffic-summary" aria-live="polite"></div>
         <div id="trafficItems" class="traffic-items" aria-live="polite"></div>
       </div>
@@ -15623,6 +15624,12 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
 #trafficPage .traffic-bus-reference-fields small{display:block;font-size:10px;color:var(--wl-muted)}
 @media(max-width:640px){#trafficPage .traffic-bus-reference-fields{grid-template-columns:1fr}}
 </style>
+<style id="withlog-odpt-diagnostic-style">
+#trafficPage .traffic-odpt-diagnostic{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin:12px 0;padding:12px 15px;border:1px solid #684b38;border-radius:14px;background:rgba(72,44,33,.35)}
+#trafficPage #trafficOdptCheck{border:1px solid #ba7d4b;border-radius:12px;padding:9px 15px;background:#a96d40;color:#fff;font-size:12px;font-weight:750;cursor:pointer}
+#trafficPage #trafficOdptCheck:disabled{opacity:.6;cursor:wait}
+#trafficPage #trafficOdptCheckResult{font-size:12px;line-height:1.7;overflow-wrap:anywhere}
+</style>
 <script id="withlog-traffic-script">
 (() => {
   'use strict';
@@ -15664,8 +15671,8 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       $('trafficSummary').textContent = 'データ未接続';
       return;
     }
-    if (railState === 'error' && !railCache.length) {
-      host.append(empty('交通情報を取得できませんでした', '一時的にデータを取得できません。時間をおいて更新してください。'));
+    if (['error', 'auth_error', 'forbidden'].includes(railState) && !railCache.length) {
+      host.append(empty('交通情報を取得できませんでした', railState === 'auth_error' ? 'ODPTの認証に失敗しました。APIキーをご確認ください。' : railState === 'forbidden' ? 'ODPTの利用権限をご確認ください。' : '一時的にデータを取得できません。時間をおいて更新してください。'));
       $('trafficSummary').textContent = '現在の情報は取得できていません';
       return;
     }
@@ -15716,6 +15723,24 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       $('trafficRefresh').disabled = false;
     }
   }
+
+  const odptCheckButton = $('trafficOdptCheck');
+  if (odptCheckButton) odptCheckButton.addEventListener('click', async () => {
+    const output = $('trafficOdptCheckResult');
+    odptCheckButton.disabled = true;
+    output.textContent = 'ODPTの接続状態を確認しています…';
+    try {
+      const response = await fetch('/api/traffic/odpt/status', {cache:'no-store'});
+      if (!response.ok) throw new Error('status');
+      const result = await response.json();
+      output.textContent = `${result.message || '状態不明'} ／ 鉄道運行情報 ${Number(result.train_information_count || 0)}件`;
+      if (result.state === 'ready' && mode === 'rail') fetchRail();
+    } catch (_) {
+      output.textContent = '接続状態を確認できませんでした。Renderのログをご確認ください。';
+    } finally {
+      odptCheckButton.disabled = false;
+    }
+  });
 
   // The BUS panel is intentionally read-only. No claimed live bus positions or timetables.
   let busMap = null, busMarkers = null, busSearchCircle = null, busRouteLayer = null;

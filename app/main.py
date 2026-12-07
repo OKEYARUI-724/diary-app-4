@@ -3456,9 +3456,35 @@ def get_traffic_rail(refresh: bool = False):
             current = _traffic_datetime.now(_traffic_timezone.utc).isoformat()
             _traffic_cache.update(when=time.monotonic(), items=items, updated_at=current, state='ready')
         except (_TrafficHTTPError, _TrafficURLError, ValueError, TimeoutError, OSError, json.JSONDecodeError) as err:
-            print(f'[TRAFFIC ODPT] {type(err).__name__}', flush=True)
-            _traffic_cache.update(when=time.monotonic(), state='stale' if previous['updated_at'] else 'error')
+            # Do not log request URLs: they include the private ODPT consumer key.
+            code = getattr(err, 'code', None)
+            failure = ('auth_error' if code == 401 else 'forbidden' if code == 403
+                       else 'stale' if previous['updated_at'] else 'error')
+            print(f'[TRAFFIC ODPT] {type(err).__name__} status={code or "n/a"}', flush=True)
+            _traffic_cache.update(when=time.monotonic(), state=failure)
         return {'state': _traffic_cache['state'], 'items': _traffic_cache['items'], 'updated_at': _traffic_cache['updated_at']}
+
+
+@app.get('/api/traffic/odpt/status')
+def get_traffic_odpt_status():
+    """Check ODPT railway access without exposing the consumer key or raw responses."""
+    if not os.getenv('ODPT_API_KEY', '').strip():
+        return {'configured': False, 'state': 'unconfigured', 'train_information_count': 0,
+                'updated_at': None, 'message': 'RenderにODPT_API_KEYを登録してください。'}
+    result = get_traffic_rail()
+    state = result['state']
+    messages = {
+        'ready': 'ODPTとの通信・認証に成功しました。取得件数はデータ公開状況によって変わります。',
+        'stale': '現在の取得に失敗したため、前回のデータを保持しています。',
+        'auth_error': 'ODPTが認証エラー(401)を返しました。キーをご確認ください。',
+        'forbidden': 'ODPTが権限エラー(403)を返しました。アカウントの利用権限をご確認ください。',
+        'error': 'ODPTの取得に失敗しました。時間をおいて再試行してください。',
+        'unconfigured': 'RenderにODPT_API_KEYを登録してください。',
+    }
+    return {'configured': True, 'state': state,
+            'train_information_count': len(result.get('items') or []),
+            'updated_at': result.get('updated_at'),
+            'message': messages.get(state, '状態を確認できませんでした。')}
 
 # TRAFFIC / BUS: Key-free, read-only OpenStreetMap stop and route discovery.
 # This is static, user-maintained map data, NOT live service status or a timetable.
