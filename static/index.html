@@ -7281,8 +7281,8 @@ html body #appView #withlogFeedTabBar #tabMemoryMap:focus-visible {
         </section>
         <section class="traffic-gtfs-route-panel" id="trafficGtfsRoutePanel" aria-label="全国公開GTFSの系統停車順序">
           <h3>全国GTFS / 路線・停車順序</h3>
-          <p>下のエリア選択と連動します。ODPTに登録されていない地域も、公開GTFSが利用できる範囲で停車順序を確認できます。</p>
-          <button type="button" id="trafficGtfsRouteSearch">選択エリアの停車順序を検索</button>
+          <p>地図を移動・拡大縮小して検索できます。公開GTFSに登録されている路線に限ります。</p>
+          <button type="button" id="trafficGtfsRouteSearch">地図の範囲で停車順序を検索</button>
           <p id="trafficGtfsRouteStatus" role="status" aria-live="polite">対象エリアを選び、検索してください。</p>
           <div id="trafficGtfsRouteResults"></div>
         </section>
@@ -7423,12 +7423,19 @@ html body #appView #withlogFeedTabBar #tabMemoryMap:focus-visible {
             <option value="custom" disabled>地図上で選択したエリア</option>
           </select>
           <button type="button" id="trafficBusLocate">現在地へ</button>
-          <button type="button" id="trafficBusLoad">このエリアを検索</button>
+          <label class="traffic-bus-area-label" for="trafficBusRadius">検索する範囲</label>
+          <select id="trafficBusRadius" aria-label="バス停・路線を検索する範囲">
+            <option value="auto" selected>地図の表示範囲に合わせる</option>
+            <option value="2200">半径2.2km</option>
+            <option value="5000">半径5km</option>
+            <option value="8000">半径8km</option>
+          </select>
+          <button type="button" id="trafficBusLoad">この地図の範囲を検索</button>
         </div>
         <p id="trafficBusStatus" role="status" aria-live="polite" class="traffic-bus-status">地図を開いて、エリアを検索してください。地図を動かして別の場所も探せます。</p>
         <div class="traffic-bus-layout">
           <div class="traffic-bus-map-wrap">
-            <div class="traffic-bus-map-top"><strong>BUS STOP MAP</strong><span>検索範囲 約2.2 km</span></div>
+            <div class="traffic-bus-map-top"><strong>BUS STOP MAP</strong><span id="trafficBusRadiusLabel">地図の表示範囲に合わせて検索</span></div>
             <div id="trafficBusMap" role="application" aria-label="バス停と選択したバス路線の登録形状が表示される地図"></div>
             <div id="trafficBusMapStatus" class="traffic-bus-map-status" role="status" aria-live="polite" hidden></div>
             <div id="trafficBusRouteLegend" class="traffic-bus-route-key" hidden>オレンジ線：選択した路線のOSM登録形状</div>
@@ -15570,7 +15577,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
 #trafficPage .traffic-bus-caption{font-size:10px;color:var(--wl-muted)}
 #trafficPage .traffic-bus-tools{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin-bottom:13px}
 #trafficPage .traffic-bus-area-label{font-size:11px;font-weight:850;color:var(--wl-muted)}
-#trafficPage #trafficBusArea{min-width:178px;max-width:100%;padding:11px 13px!important;color:var(--wl-ink)!important;border:1px solid var(--wl-border)!important;background:var(--wl-chip)!important;border-radius:13px!important;font-size:12px!important}
+#trafficPage #trafficBusArea,#trafficPage #trafficBusRadius{min-width:178px;max-width:100%;padding:11px 13px!important;color:var(--wl-ink)!important;border:1px solid var(--wl-border)!important;background:var(--wl-chip)!important;border-radius:13px!important;font-size:12px!important}
 #trafficPage #trafficBusLocate,#trafficPage #trafficBusLoad{padding:11px 14px!important;border-radius:13px!important;font-size:11px!important;font-weight:850;border:1px solid var(--wl-border)!important;background:var(--wl-chip)!important;color:var(--wl-ink)!important}
 #trafficPage #trafficBusLoad{background:#df7d3d!important;border-color:#df7d3d!important;color:#fff!important}
 #trafficPage #trafficBusLoad:disabled,#trafficPage #trafficBusLocate:disabled{opacity:.6;cursor:wait}
@@ -15611,7 +15618,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
 #trafficPage .leaflet-popup-content-wrapper{border-radius:13px!important;background:var(--wl-surface)!important;color:var(--wl-ink)!important}
 #trafficPage .leaflet-popup-content{font-size:12px;font-weight:800}
 @media(max-width:940px){#trafficPage .traffic-bus-layout{grid-template-columns:1fr}#trafficPage .traffic-bus-results{min-height:0}#trafficPage .traffic-bus-list{max-height:320px}#trafficPage #trafficBusMap{height:380px}}
-@media(max-width:640px){#trafficPage .traffic-bus-tools{display:grid;grid-template-columns:1fr 1fr}#trafficPage .traffic-bus-area-label{grid-column:1/-1}#trafficPage #trafficBusArea{grid-column:1/-1;width:100%}#trafficPage .traffic-bus-info-grid{grid-template-columns:1fr}#trafficPage #trafficBusMap{height:330px}#trafficPage .traffic-bus-detail{padding:15px}#trafficPage .traffic-bus-toolbar{align-items:stretch}}
+@media(max-width:640px){#trafficPage .traffic-bus-tools{display:grid;grid-template-columns:1fr 1fr}#trafficPage .traffic-bus-area-label{grid-column:1/-1}#trafficPage #trafficBusArea{grid-column:1/-1;width:100%}#trafficPage #trafficBusRadius{grid-column:1/-1;width:100%}#trafficPage .traffic-bus-info-grid{grid-template-columns:1fr}#trafficPage #trafficBusMap{height:330px}#trafficPage .traffic-bus-detail{padding:15px}#trafficPage .traffic-bus-toolbar{align-items:stretch}}
 </style>
 
 <style id="withlog-bus-details-v2">
@@ -15786,7 +15793,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
   let busRouteController = null, busRouteSequence = 0, busRouteDisplayedId = null;
   const busRouteGeometryCache = new Map();
   let busStops = [], busRoutes = [], busState = 'idle', busUpdated = null;
-  let busLoading = false, busLoaded = false, busPartial = false, busKind = 'stop', busSearchedCenter = null;
+  let busLoading = false, busLoaded = false, busPartial = false, busKind = 'stop', busSearchedCenter = null, busSearchedRadius = 2200;
   let busSelectedId = null, busRequestId = 0, busController = null;
   let busRoutesLoading = false, busRoutesState = 'idle', busRoutesRequestId = 0, busRoutesController = null;
   let busAirportRoutes = [], busAirportLoaded = false;
@@ -15795,6 +15802,29 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
   const DEFAULT_BUS_CENTER = [35.6812, 139.7671];
   const busNorm = value => String(value || '').toLocaleLowerCase();
   const busMsg = message => { $('trafficBusStatus').textContent = message; };
+  function busSelectedRadius() {
+    const selected = $('trafficBusRadius')?.value || 'auto';
+    if (selected !== 'auto') return Number(selected);
+    if (!busMap) return 2200;
+    // Use the furthest visible corner, capped to protect the shared Overpass API.
+    const b = busMap.getBounds(), c = busMap.getCenter();
+    return Math.max(1000, Math.min(8000, Math.ceil(Math.max(
+      busMap.distance(c,b.getNorthWest()), busMap.distance(c,b.getNorthEast()),
+      busMap.distance(c,b.getSouthWest()), busMap.distance(c,b.getSouthEast())
+    ) / 100) * 100));
+  }
+  window.__wlBusViewportSearch = () => {
+    if (!busMap) return null;
+    const center = busMap.getCenter();
+    return {latitude: Math.round(center.lat*100)/100,
+            longitude: Math.round(center.lng*100)/100,
+            radius_m: busSelectedRadius()};
+  };
+  function updateBusRadiusLabel() {
+    const radius = busSelectedRadius();
+    const label = $('trafficBusRadiusLabel');
+    if (label) label.textContent = `検索範囲 約${(radius/1000).toFixed(1)}km${$('trafficBusRadius')?.value==='auto' && radius>=8000?'（上限）':''}`;
+  }
   const busStopLabel = item => item.operator ? `${item.operator} ／ ${item.route_ref || '系統未登録'}` : (item.route_ref || '事業者・系統未登録');
 
   function ensureBusMap() {
@@ -15810,9 +15840,11 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     busRouteLayer = L.featureGroup().addTo(busMap);
     busMarkers = L.featureGroup().addTo(busMap);
     busMap.on('moveend', () => {
-      if (busLoaded && busSearchedCenter && busMap.distance(busMap.getCenter(), busSearchedCenter) > 2400)
+      updateBusRadiusLabel();
+      if (busLoaded && busSearchedCenter && busMap.distance(busMap.getCenter(), busSearchedCenter) > busSearchedRadius * 0.8)
         busMsg('地図が検索範囲の外に移動しました。このエリアを検索して情報を更新してください。');
     });
+    updateBusRadiusLabel();
     return true;
   }
   function drawBusMap() {
@@ -15832,7 +15864,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     }
     if (busLoaded) {
       const c = busSearchedCenter || busMap.getCenter();
-      busSearchCircle = L.circle(c, {radius: 2200, color: '#dd844a', weight: 1,
+      busSearchCircle = L.circle(c, {radius: busSearchedRadius, color: '#dd844a', weight: 1,
         opacity: .55, fillOpacity: .035, interactive: false}).addTo(busMap);
     }
     highlightBusMarker();
@@ -15887,6 +15919,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     busRoutesState = 'idle';
     busRoutesLastMessage = '';
     busSearchedCenter = null;
+    busSearchedRadius = 2200;
     busSelectedId = null;
     busSelectedGroup = null;
     busStopGroups = [];
@@ -16449,7 +16482,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       const requestedAirport = busKind === 'airport';
       const requestedIntercity = busKind === 'intercity';
       const category = requestedAirport ? 'airport' : requestedIntercity ? 'intercity' : 'all';
-      const url = `/api/traffic/bus/routes?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&category=${category}`;
+      const url = `/api/traffic/bus/routes?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&category=${category}&radius_m=${busSearchedRadius}`;
       const response = await fetch(url, {signal:busRoutesController.signal, cache:'no-store'});
       if (!response.ok) throw new Error('HTTP ' + response.status);
       const data = await response.json();
@@ -16554,6 +16587,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
   async function loadBus() {
     if (busLoading || mode !== 'bus' || !isOpen() || !ensureBusMap()) return;
     const center = busMap.getCenter();
+    const requestedRadius = busSelectedRadius();
     if (center.lat < 24 || center.lat > 46 || center.lng < 122 || center.lng > 154) {
       busMsg('現在の検索対象は日本国内です。日本のエリアに移動してください。');
       return;
@@ -16581,7 +16615,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       const approxLat = Math.round(center.lat * 100) / 100;
       const approxLon = Math.round(center.lng * 100) / 100;
       const url = '/api/traffic/bus/nearby?latitude=' + encodeURIComponent(approxLat) +
-        '&longitude=' + encodeURIComponent(approxLon);
+        '&longitude=' + encodeURIComponent(approxLon) + '&radius_m=' + encodeURIComponent(requestedRadius);
       const response = await fetch(url, {signal: busController.signal, cache: 'no-store'});
       if (!response.ok) throw new Error('HTTP ' + response.status);
       const result = await response.json();
@@ -16596,6 +16630,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       busSearchedCenter = result.center && Number.isFinite(result.center.lat) && Number.isFinite(result.center.lon)
         ? [result.center.lat, result.center.lon] : [center.lat, center.lng];
       busPartial = Boolean(result.partial);
+      busSearchedRadius = Number(result.radius_m || requestedRadius);
       busLoaded = busState === 'ready' || (busState === 'stale' && !!busUpdated);
       busSelectedId = null;
       busSelectedGroup = null;
@@ -16718,6 +16753,10 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     renderBusList();
   });
   $('trafficBusLoad').addEventListener('click', () => void loadBus());
+  $('trafficBusRadius').addEventListener('change', () => {
+    updateBusRadiusLabel();
+    resetBusAreaResults('検索範囲を変更しました。「この地図の範囲を検索」を押してください。');
+  });
   $('trafficBusRoutesLoad').addEventListener('click', () => void loadBusRoutes());
   $('trafficBusArea').addEventListener('change', event => {
     if (event.target.value === 'custom' || !ensureBusMap()) return;
@@ -17147,11 +17186,13 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
   }
   function showList(routes){removeMap();host.replaceChildren();const buttons=el('div','route-buttons');routes.forEach(r=>{const b=el('button','',`${r.name} / ${r.destination} (${r.stop_count}停留所)`);b.type='button';b.addEventListener('click',()=>showRoute(r));buttons.append(b);});host.append(buttons);}
   button.addEventListener('click',async()=>{
-    const parts=select.value.split(',').map(Number);
-    if(parts.length!==2||parts.some(n=>!Number.isFinite(n))){status.textContent='「地図上で選択したエリア」は地図の検索ボタンから使用してください。地域の選択肢を選び直してください。';return;}
+    const viewpoint=window.__wlBusViewportSearch?.();
+    const parts=viewpoint ? [viewpoint.latitude,viewpoint.longitude] : select.value.split(',').map(Number);
+    if(parts.length!==2||parts.some(n=>!Number.isFinite(n))){status.textContent='地図で検索したい地域へ移動するか、エリアを選んでください。';return;}
+    const radius=viewpoint ? viewpoint.radius_m : 1500;
     const id=++request;if(controller)controller.abort();controller=new AbortController();removeMap();host.replaceChildren();status.textContent='このエリアの公開GTFSから停車順序を検索しています…';
     try{
-      const res=await fetch(`/api/traffic/bus/gtfs/route-sequences?latitude=${parts[0]}&longitude=${parts[1]}`,{signal:controller.signal,cache:'no-store'});
+      const res=await fetch(`/api/traffic/bus/gtfs/route-sequences?latitude=${parts[0]}&longitude=${parts[1]}&radius_m=${radius}`,{signal:controller.signal,cache:'no-store'});
       if(!res.ok)throw Error(String(res.status));const data=await res.json();if(request!==id)return;
       const routes=Array.isArray(data.routes)?data.routes:[];window.__wlGtfsRouteResults=routes;
       status.textContent=routes.length?`${routes.length}件の停車順序が見つかりました。路線を選択してください。`:data.note||'このエリアでは停車順序を確認できません。';

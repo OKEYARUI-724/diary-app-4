@@ -3727,7 +3727,7 @@ def _bus_distance_m(lat, lon, center_lat, center_lon):
                            (lon - center_lon) * 111_200 * _bus_math.cos(_bus_math.radians(center_lat)))
 
 
-def _bus_parse_overpass(data, center_lat, center_lon):
+def _bus_parse_overpass(data, center_lat, center_lon, radius_m=_BUS_RADIUS_METERS):
     if not isinstance(data, dict) or not isinstance(data.get('elements'), list):
         raise ValueError('Unexpected Overpass payload')
     # Overpass may return HTTP 200 but include a query timeout in `remark`.
@@ -3773,7 +3773,7 @@ def _bus_parse_overpass(data, center_lat, center_lon):
                 -90 <= lat <= 90 and -180 <= lon <= 180):
             continue
         dist = _bus_distance_m(lat, lon, center_lat, center_lon)
-        if dist > _BUS_RADIUS_METERS + 100:
+        if dist > radius_m + 100:
             continue
         seen_stops.add(identity)
         stops.append({
@@ -3786,10 +3786,12 @@ def _bus_parse_overpass(data, center_lat, center_lon):
             'shelter': _bus_tag(tags, 'shelter', max_len=12),
             'lat': round(lat, 7), 'lon': round(lon, 7), 'distance_m': round(dist),
         })
+    stop_limit = 210 if radius_m <= 2200 else 450
+    route_limit = 95 if radius_m <= 2200 else 180
     stops.sort(key=lambda s: (s['distance_m'], s['name']))
     routes.sort(key=lambda r: (r['ref'] or r['name'], r['name']))
-    return {'stops': stops[:210], 'routes': routes[:95],
-            'partial': bool(data.get('remark')) or len(stops) > 210 or len(routes) > 95 or len(elements) >= 1300}
+    return {'stops': stops[:stop_limit], 'routes': routes[:route_limit],
+            'partial': bool(data.get('remark')) or len(stops) > stop_limit or len(routes) > route_limit or len(elements) >= 1300}
 
 
 def _bus_payload(state, record=None, note=''):
@@ -3799,7 +3801,7 @@ def _bus_payload(state, record=None, note=''):
         'routes': record.get('routes', []),
         'partial': bool(record.get('partial', False)),
         'center': record.get('center'),
-        'radius_m': _BUS_RADIUS_METERS,
+        'radius_m': record.get('radius_m', _BUS_RADIUS_METERS),
         'updated_at': record.get('updated_at'),
         'note': note,
         'source': 'OpenStreetMap / Overpass API',
@@ -3808,10 +3810,11 @@ def _bus_payload(state, record=None, note=''):
 
 @app.get('/api/traffic/bus/nearby')
 def get_traffic_bus_nearby(latitude: float = Query(..., ge=24, le=46),
-                           longitude: float = Query(..., ge=122, le=154)):
+                           longitude: float = Query(..., ge=122, le=154),
+                           radius_m: int = Query(2200, ge=1000, le=8000)):
     # Scope to Japan and small bounded areas. No API keys or personal data are stored.
     qlat, qlon = round(latitude, 2), round(longitude, 2)
-    key = (qlat, qlon)
+    key = (qlat, qlon, radius_m)
     now = time.monotonic()
     with _bus_cache_lock:
         cached = _bus_area_cache.get(key)
@@ -3828,15 +3831,15 @@ def get_traffic_bus_nearby(latitude: float = Query(..., ge=24, le=46),
         # Query the detailed stop/route data once. If the primary service fails,
         # use a less expensive stops-only query on a separate regional provider.
         stop_query = (f'[out:json][timeout:16];('
-                      f'node(around:{_BUS_RADIUS_METERS},{qlat:.2f},{qlon:.2f})["highway"="bus_stop"];'
-                      f'node(around:{_BUS_RADIUS_METERS},{qlat:.2f},{qlon:.2f})["public_transport"="platform"]["bus"="yes"];'
-                      f'way(around:{_BUS_RADIUS_METERS},{qlat:.2f},{qlon:.2f})["public_transport"="platform"]["bus"="yes"];'
+                      f'node(around:{radius_m},{qlat:.2f},{qlon:.2f})["highway"="bus_stop"];'
+                      f'node(around:{radius_m},{qlat:.2f},{qlon:.2f})["public_transport"="platform"]["bus"="yes"];'
+                      f'way(around:{radius_m},{qlat:.2f},{qlon:.2f})["public_transport"="platform"]["bus"="yes"];'
                       f');out center 1300;')
         route_query = (f'[out:json][timeout:16];('
-                       f'node(around:{_BUS_RADIUS_METERS},{qlat:.2f},{qlon:.2f})["highway"="bus_stop"];'
-                       f'node(around:{_BUS_RADIUS_METERS},{qlat:.2f},{qlon:.2f})["public_transport"="platform"]["bus"="yes"];'
-                       f'way(around:{_BUS_RADIUS_METERS},{qlat:.2f},{qlon:.2f})["public_transport"="platform"]["bus"="yes"];'
-                       f'relation(around:{_BUS_RADIUS_METERS},{qlat:.2f},{qlon:.2f})["route"="bus"];'
+                       f'node(around:{radius_m},{qlat:.2f},{qlon:.2f})["highway"="bus_stop"];'
+                       f'node(around:{radius_m},{qlat:.2f},{qlon:.2f})["public_transport"="platform"]["bus"="yes"];'
+                       f'way(around:{radius_m},{qlat:.2f},{qlon:.2f})["public_transport"="platform"]["bus"="yes"];'
+                       f'relation(around:{radius_m},{qlat:.2f},{qlon:.2f})["route"="bus"];'
                        f');out center 1300;')
         last_problem = ''
         did_query = False
@@ -3863,13 +3866,13 @@ def get_traffic_bus_nearby(latitude: float = Query(..., ge=24, le=46),
                     raw = resp.read(2_000_001)
                 if len(raw) > 2_000_000:
                     raise ValueError('Overpass payload too large')
-                parsed = _bus_parse_overpass(json.loads(raw), qlat, qlon)
+                parsed = _bus_parse_overpass(json.loads(raw), qlat, qlon, radius_m)
                 if stops_only:
                     parsed['routes'] = []
                     parsed['partial'] = True
                 record = {**parsed, 'center': {'lat': qlat, 'lon': qlon},
                           'updated_at': datetime.now(timezone.utc).isoformat(),
-                          'when': time.monotonic()}
+                          'when': time.monotonic(), 'radius_m': radius_m}
                 # One cache entry for each coarse area; no DB changes needed.
                 if len(_bus_area_cache) >= 95:
                     oldest = min(_bus_area_cache, key=lambda k: _bus_area_cache[k]['when'])
@@ -3877,7 +3880,7 @@ def get_traffic_bus_nearby(latitude: float = Query(..., ge=24, le=46),
                 _bus_area_cache[key] = record
                 note = ('バス停を優先して取得しました。路線一覧は今回は取得していません。'
                         if stops_only else 'バス停・路線の地図データを取得しました。')
-                return _bus_payload('ready', record, note)
+                return _bus_payload('ready', record, note + (' 広域検索は最大450地点の一部表示です。' if radius_m > 2200 and record.get('partial') else ''))
             except _TrafficHTTPError as error:
                 # 429/406: back off, NEVER retry the same provider immediately.
                 last_problem = f'HTTP {error.code}'
@@ -4051,9 +4054,10 @@ def _bus_parse_route_list(data):
 @app.get('/api/traffic/bus/routes')
 def get_traffic_bus_routes(latitude: float = Query(..., ge=24, le=46),
                            longitude: float = Query(..., ge=122, le=154),
-                           category: str = Query('all', pattern='^(all|airport|intercity)$')):
+                           category: str = Query('all', pattern='^(all|airport|intercity)$'),
+                           radius_m: int = Query(2200, ge=1000, le=8000)):
     qlat, qlon = round(latitude, 2), round(longitude, 2)
-    key = (qlat, qlon, category)
+    key = (qlat, qlon, category, radius_m)
     now = time.monotonic()
     with _bus_cache_lock:
         cached = _bus_routes_cache.get(key)
@@ -4077,7 +4081,7 @@ def get_traffic_bus_routes(latitude: float = Query(..., ge=24, le=46),
             # service descriptions rather than in the route name. Avoid pulling
             # full geometry; filter tags at the Overpass server.
             airport_words = '空港|羽田|成田|新千歳|伊丹空港|関西国際|関空|福岡空港|airport|limousine|airbus|エアポート'
-            query = (f'[out:json][timeout:22];relation(around:8500,'
+            query = (f'[out:json][timeout:22];relation(around:{max(8500, radius_m)},'
                      f'{qlat:.2f},{qlon:.2f})["route"="bus"]'
                      f'[~"^(name|from|to|via|description|network)$"~"{airport_words}",i];'
                      'out tags 260;')
@@ -4088,16 +4092,16 @@ def get_traffic_bus_routes(latitude: float = Query(..., ge=24, le=46),
             # that no scheduled bus services operate in the region.
             words = '高速|都市間|長距離|高速バス|highway|intercity|coach|expressway|特急.*号'
             query = (f'[out:json][timeout:24];('
-                     f'relation(around:12000,{qlat:.2f},{qlon:.2f})["route"="coach"];'
-                     f'relation(around:12000,{qlat:.2f},{qlon:.2f})["route"="bus"]'
+                     f'relation(around:{max(12000, radius_m)},{qlat:.2f},{qlon:.2f})["route"="coach"];'
+                     f'relation(around:{max(12000, radius_m)},{qlat:.2f},{qlon:.2f})["route"="bus"]'
                      f'[~"^(name|name:ja|ref|network|description|operator)$"~"{words}",i];'
                      ');out tags 650;')
         else:
             # Route discovery extends beyond the 2.2 km stop map: the latter
             # stays fast while regional/local services are easier to discover.
             query = (f'[out:json][timeout:24];('
-                     f'relation(around:5500,{qlat:.2f},{qlon:.2f})["route"="bus"];'
-                     f'relation(around:5500,{qlat:.2f},{qlon:.2f})["route"="coach"];'
+                     f'relation(around:{max(5500, radius_m)},{qlat:.2f},{qlon:.2f})["route"="bus"];'
+                     f'relation(around:{max(5500, radius_m)},{qlat:.2f},{qlon:.2f})["route"="coach"];'
                      ');out tags 800;')
         last_problem = ''
         attempted = False
@@ -4608,7 +4612,8 @@ def check_gtfs_source(source_id: str):
 # No ODPT token is used and no outside URL is accepted from the request.
 @app.get('/api/traffic/bus/gtfs/route-sequences')
 def get_gtfs_route_sequences(latitude: float = Query(..., ge=-90, le=90),
-                             longitude: float = Query(..., ge=-180, le=180)):
+                             longitude: float = Query(..., ge=-180, le=180),
+                             radius_m: int = Query(1500, ge=1000, le=8000)):
     sources = _gtfs_source_candidates(latitude, longitude)
     if not sources:
         return {'state':'unavailable','routes':[],
@@ -4631,7 +4636,7 @@ def get_gtfs_route_sequences(latitude: float = Query(..., ge=-90, le=90),
                 continue
         near_stop_ids = set()
         for stop, lat, lon in feed['stops']:
-            if _gtfs_distance(latitude, longitude, lat, lon) <= 1500:
+            if _gtfs_distance(latitude, longitude, lat, lon) <= radius_m:
                 near_stop_ids.add(stop.get('stop_id'))
         if not near_stop_ids:
             continue
