@@ -16311,9 +16311,24 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
         places.append(btn);
       }
       host.append(heading,places);
+      const odptGroupAction = node('button','traffic-bus-odpt-link','ODPTで同名バス停の時刻表を探す');
+      odptGroupAction.type = 'button';
+      odptGroupAction.addEventListener('click', () => document.dispatchEvent(new CustomEvent(
+        'withlog:odpt-search-stop', {detail:{name:String(item.name || '').trim()}})));
+      host.append(odptGroupAction);
       host.append(node('p','traffic-bus-detail-meta','同名の近接地点をまとめています。実際の乗り場区分や運行事業者との一致は保証されません。'));
     } else if (type === 'stop') {
       host.append(busStopFields(item));
+      // Keep OSM and ODPT identities distinct: the user confirms a matching pole.
+      const odptAction = node('button','traffic-bus-odpt-link','ODPTでこのバス停の時刻表を探す');
+      odptAction.type = 'button';
+      odptAction.addEventListener('click', () => {
+        document.dispatchEvent(new CustomEvent('withlog:odpt-search-stop', {
+          detail: {name: String(item.name || '').trim()}
+        }));
+      });
+      host.append(odptAction, node('p','traffic-bus-detail-meta',
+        'ODPTに同じ停留所名が登録されている場合、候補から乗り場を選んで予定時刻を確認できます。'));
       const osm = node('a','traffic-bus-detail-link','OpenStreetMapの登録地点 ↗');
       if (/^(node|way|relation)\/\d+$/.test(String(item.id))) {
         osm.href = `https://www.openstreetmap.org/${item.id}`;
@@ -16788,6 +16803,9 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
 #trafficPage .odpt-route-map .odpt-pin.is-end{background:#b44949}
 #trafficPage .odpt-route-map .leaflet-popup-content{color:#251b16;line-height:1.5}
 #trafficPage .odpt-route-unlocated{color:#d8b9a6;font-size:11px;margin-top:6px}
+#trafficPage .traffic-bus-odpt-link{display:inline-flex;align-items:center;margin:12px 0 4px;padding:11px 15px;border:1px solid #bd835c!important;border-radius:12px!important;background:#7d4b30!important;color:#fff!important;font-size:12px;font-weight:800;cursor:pointer}
+#trafficPage .traffic-odpt-bus.is-linked-search{outline:2px solid #d99058;outline-offset:3px}
+#trafficPage .odpt-bus-search-source{margin-top:8px;color:#ffcfaa;font-size:12px;line-height:1.6}
 @media(max-width:560px){#trafficPage .odpt-route-map{height:270px}}
 
 </style>
@@ -16990,6 +17008,24 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     select.addEventListener('change',draw);
     draw();
   };
+  // Search from the OSM map without treating an OSM marker as an ODPT pole ID.
+  document.addEventListener('withlog:odpt-search-stop', event => {
+    const name=String(event.detail?.name || '').trim();
+    const input=$('trafficOdptBusQuery');
+    if(!input || name.length < 2) return;
+    input.value=name.slice(0,80);
+    let hint=$('trafficOdptBusSearchSource');
+    if(!hint){
+      hint=make('p','odpt-bus-search-source');
+      hint.id='trafficOdptBusSearchSource';
+      form.insertAdjacentElement('afterend',hint);
+    }
+    hint.textContent='OSMの「'+name+'」から検索しています。ODPTの候補に同じ停留所名があれば、事業者と乗り場を確認して選択してください。';
+    const section=form.closest('.traffic-odpt-bus') || form;
+    section.classList.add('is-linked-search');
+    section.scrollIntoView({behavior:'smooth',block:'start'});
+    form.requestSubmit();
+  });
   form.addEventListener('submit', async event => {
     event.preventDefault();stopTicker();clearRouteMap();
     const term = $('trafficOdptBusQuery').value.trim();
