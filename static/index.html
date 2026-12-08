@@ -6996,6 +6996,29 @@ html body #appView #withlogFeedTabBar #tabMemoryMap:focus-visible {
 #trafficPage .traffic-gtfs-health a{color:#ffb77e;text-decoration:underline}
 #trafficPage .traffic-gtfs-health .traffic-gtfs-status{flex-basis:100%;font-size:11px;color:#e2c9b9}
 </style>
+<style id="withlog-route-map-visibility-v2">
+/* Popup contrast survives the global dark-theme overrides. */
+#trafficPage .odpt-route-map .leaflet-popup-content-wrapper,
+#trafficPage .odpt-route-map .leaflet-popup-tip,
+#trafficPage .gtfs-route-map .leaflet-popup-content-wrapper,
+#trafficPage .gtfs-route-map .leaflet-popup-tip{background:#261c19!important;color:#fff3e9!important;box-shadow:0 3px 12px rgba(0,0,0,.2)!important}
+#trafficPage .odpt-route-map .leaflet-popup-content,
+#trafficPage .gtfs-route-map .leaflet-popup-content{color:#fff3e9!important;font-size:12px!important;line-height:1.6!important}
+#trafficPage .odpt-route-map .leaflet-popup-content *,
+#trafficPage .gtfs-route-map .leaflet-popup-content *{color:#fff3e9!important}
+#trafficPage .odpt-route-list li.is-selected{background:#72503b!important;color:#fff!important;border-radius:8px;outline:2px solid #f0ab72;outline-offset:-2px}
+#trafficPage .odpt-route-panel{scroll-margin-top:190px}
+#trafficPage .odpt-route-list li{scroll-margin-top:190px;cursor:pointer}
+#trafficPage .traffic-odpt-bus,#trafficPage .traffic-gtfs-route-panel{scroll-margin-top:190px}
+#trafficPage .traffic-gtfs-route-panel{padding:15px 18px;border-radius:16px;border:1px solid #79523e;background:#2b211e;margin:14px 0;color:#f5e7dd}
+#trafficPage .traffic-gtfs-route-panel h3{font-size:15px;font-weight:800;margin:0 0 7px}
+#trafficPage .traffic-gtfs-route-panel p{font-size:12px;line-height:1.7;margin:8px 0;color:#dbc1af}
+#trafficPage .traffic-gtfs-route-panel button{background:#855337!important;border:1px solid #ae7651!important;color:white!important;padding:9px 12px;border-radius:10px!important;font-size:12px;font-weight:800}
+#trafficPage .traffic-gtfs-route-panel .route-buttons{display:flex;flex-wrap:wrap;gap:7px;margin:12px 0}
+#trafficPage .gtfs-route-map{height:320px;position:relative;z-index:0;border-radius:12px;overflow:hidden;margin:12px 0}
+#trafficPage .traffic-gtfs-route-panel .route-selected{padding:10px;background:#493125;border-radius:10px;font-size:13px;font-weight:800}
+@media(max-width:600px){#trafficPage .gtfs-route-map{height:260px}}
+</style>
 </head>
 <body class="selection:bg-slate-900 selection:text-white">
 
@@ -7255,6 +7278,13 @@ html body #appView #withlogFeedTabBar #tabMemoryMap:focus-visible {
           </form>
           <div id="trafficOdptBusStatus" role="status" aria-live="polite">停留所名を入力してください。OSMやGTFSの検索には影響しません。</div>
           <div id="trafficOdptBusResults" class="traffic-odpt-bus-results"></div>
+        </section>
+        <section class="traffic-gtfs-route-panel" id="trafficGtfsRoutePanel" aria-label="全国公開GTFSの系統停車順序">
+          <h3>全国GTFS / 路線・停車順序</h3>
+          <p>下のエリア選択と連動します。ODPTに登録されていない地域も、公開GTFSが利用できる範囲で停車順序を確認できます。</p>
+          <button type="button" id="trafficGtfsRouteSearch">選択エリアの停車順序を検索</button>
+          <p id="trafficGtfsRouteStatus" role="status" aria-live="polite">対象エリアを選び、検索してください。</p>
+          <div id="trafficGtfsRouteResults"></div>
         </section>
         <div class="traffic-bus-tools">
           <label class="traffic-bus-area-label" for="trafficBusArea">エリアを選択</label>
@@ -16798,9 +16828,9 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
 
 #trafficPage .odpt-route-map{width:100%;height:340px;min-height:240px;position:relative;z-index:0;border-radius:12px;overflow:hidden;margin:12px 0;border:1px solid #91674b;background:#d6e4e7}
 #trafficPage .odpt-route-map .leaflet-container{font-family:inherit}
-#trafficPage .odpt-route-map .odpt-pin{background:#b9784c;color:white;border:2px solid white;box-shadow:0 1px 3px #3338;display:grid;place-items:center;border-radius:50%;font-size:11px;font-weight:900;width:30px;height:30px}
-#trafficPage .odpt-route-map .odpt-pin.is-start{background:#2e895a}
-#trafficPage .odpt-route-map .odpt-pin.is-end{background:#b44949}
+#trafficPage .odpt-route-map .odpt-pin,#trafficPage .gtfs-route-map .odpt-pin{background:#b9784c;color:white;border:2px solid white;box-shadow:0 1px 3px #3338;display:grid;place-items:center;border-radius:50%;font-size:11px;font-weight:900;width:30px;height:30px}
+#trafficPage .odpt-route-map .odpt-pin.is-start,#trafficPage .gtfs-route-map .odpt-pin.is-start{background:#2e895a}
+#trafficPage .odpt-route-map .odpt-pin.is-end,#trafficPage .gtfs-route-map .odpt-pin.is-end{background:#b44949}
 #trafficPage .odpt-route-map .leaflet-popup-content{color:#251b16;line-height:1.5}
 #trafficPage .odpt-route-unlocated{color:#d8b9a6;font-size:11px;margin-top:6px}
 #trafficPage .traffic-bus-odpt-link{display:inline-flex;align-items:center;margin:12px 0 4px;padding:11px 15px;border:1px solid #bd835c!important;border-radius:12px!important;background:#7d4b30!important;color:#fff!important;font-size:12px;font-weight:800;cursor:pointer}
@@ -16824,12 +16854,18 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     routeRequestVersion++;
     if(routeMap){routeMap.remove();routeMap=null;}
   }
-  function drawRouteMap(panel, stops, requestId, version){
+  function drawRouteMap(panel, stops, requestId, version, list){
     const located=stops.map((stop,i)=>({...stop,order:i+1})).filter(stop=>
       typeof stop.lat==='number' && typeof stop.lon==='number' &&
       Number.isFinite(stop.lat) && Number.isFinite(stop.lon) &&
       Math.abs(stop.lat)<=90 && Math.abs(stop.lon)<=180);
     const missing=stops.length-located.length;
+    const highlight = index => {
+      if(!list)return;
+      for(const li of list.children)li.classList.toggle('is-selected',Number(li.dataset.index)===index);
+      const selected=[...list.children].find(li=>Number(li.dataset.index)===index);
+      if(selected)selected.scrollIntoView({behavior:'smooth',block:'nearest'});
+    };
     if(!located.length){
       panel.append(make('p','odpt-route-footnote','この系統の停留所位置はODPTから取得できませんでした。停車順序は下の一覧で確認できます。'));
       return;
@@ -16864,6 +16900,8 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
           pop.append(bold);
           if(isStart||isEnd){const sub=document.createElement('div');sub.textContent=isStart?'起点':'終点';pop.append(sub);}
           marker.bindPopup(pop);
+          marker.on('click',()=>highlight(stop.order));
+          if(list?.children[stop.order-1]) list.children[stop.order-1].addEventListener('click',()=>{highlight(stop.order);map.panTo([stop.lat,stop.lon]);marker.openPopup();});
           bounds.push([stop.lat,stop.lon]);
         }
         if(bounds.length===1)map.setView(bounds[0],15);
@@ -16927,7 +16965,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
           li.dataset.index=String(item.index);
           list.append(li);
         }
-        drawRouteMap(panel,stops,requestId,version);
+        drawRouteMap(panel,stops,requestId,version,list);
         panel.append(list);
       }else panel.append(make('p','odpt-route-footnote','この系統の停留所情報はありません。'));
       panel.append(make('p','odpt-route-footnote',data.note || 'ODPTの登録情報です。'));
@@ -17060,6 +17098,65 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
         results.append(btn);
       }
     }catch(_){if(token===sequence)status.textContent='停留所検索に失敗しました。';}
+  });
+})();
+</script>
+<script id="withlog-nationwide-gtfs-sequences">
+(() => {
+  const $ = id => document.getElementById(id);
+  const button=$('trafficGtfsRouteSearch'), select=$('trafficBusArea'), status=$('trafficGtfsRouteStatus'), host=$('trafficGtfsRouteResults');
+  if(!button||!select||!status||!host)return;
+  let map=null, request=0, controller=null;
+  const removeMap=()=>{if(map){map.remove();map=null;}};
+  const empty=()=>{request++;if(controller)controller.abort();removeMap();host.replaceChildren();status.textContent='新しいエリアを選び、停車順序を検索してください。';};
+  select.addEventListener('change',empty);
+  const el=(tag,cls,txt)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(txt!=null)n.textContent=String(txt);return n;};
+  function showRoute(route){
+    removeMap();host.replaceChildren();
+    const back=el('button','', '路線一覧に戻る');back.type='button';back.addEventListener('click',()=>showList(window.__wlGtfsRouteResults||[]));host.append(back);
+    host.append(el('p','route-selected',`${route.name} ／ ${route.operator} ／ ${route.stop_count}停留所`));
+    const stops=Array.isArray(route.stops)?route.stops:[];
+    const mapDiv=el('div','gtfs-route-map');host.append(mapDiv);
+    const list=el('ol','odpt-route-list');
+    const markers=[];
+    for(const [i,stop] of stops.entries()){
+      const li=el('li','',stop.name||'停留所名未登録');li.dataset.index=String(i+1);list.append(li);
+    }
+    host.append(list,el('p','','ピンはGTFSの停留所登録位置です。バスの実走行道路を表すものではありません。'));
+    if(route.credit_url){const a=el('a','',`データ提供元：${route.source} ↗`);a.href=route.credit_url;a.target='_blank';a.rel='noopener noreferrer';host.append(a);}
+    if(typeof L==='undefined'){mapDiv.textContent='地図を読み込めませんでした。下の停留所一覧をご覧ください。';return;}
+    requestAnimationFrame(()=>{
+      if(!mapDiv.isConnected)return;
+      try{
+        map=L.map(mapDiv,{scrollWheelZoom:false});
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
+        const bounds=[];
+        stops.forEach((stop,i)=>{
+          if(!Number.isFinite(stop.lat)||!Number.isFinite(stop.lon))return;
+          const pin=L.divIcon({className:'',html:`<div class="odpt-pin ${i===0?'is-start':i===stops.length-1?'is-end':''}">${i+1}</div>`,iconSize:[30,30],iconAnchor:[15,15]});
+          const marker=L.marker([stop.lat,stop.lon],{icon:pin}).addTo(map);
+          marker.bindPopup(`${i+1}. ${String(stop.name||'停留所名未登録').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}`);
+          marker.on('click',()=>{[...list.children].forEach((li,j)=>li.classList.toggle('is-selected',j===i));list.children[i]?.scrollIntoView({behavior:'smooth',block:'nearest'});});
+          list.children[i]?.addEventListener('click',()=>{map.panTo([stop.lat,stop.lon]);marker.openPopup();});
+          bounds.push([stop.lat,stop.lon]);markers.push(marker);
+        });
+        if(bounds.length>1)map.fitBounds(bounds,{padding:[28,28],maxZoom:15});else if(bounds.length)map.setView(bounds[0],14);
+        setTimeout(()=>{if(map)map.invalidateSize();},120);
+      }catch(e){removeMap();mapDiv.textContent='地図が表示できませんでした。停留所一覧をご利用ください。';}
+    });
+  }
+  function showList(routes){removeMap();host.replaceChildren();const buttons=el('div','route-buttons');routes.forEach(r=>{const b=el('button','',`${r.name} / ${r.destination} (${r.stop_count}停留所)`);b.type='button';b.addEventListener('click',()=>showRoute(r));buttons.append(b);});host.append(buttons);}
+  button.addEventListener('click',async()=>{
+    const parts=select.value.split(',').map(Number);
+    if(parts.length!==2||parts.some(n=>!Number.isFinite(n))){status.textContent='「地図上で選択したエリア」は地図の検索ボタンから使用してください。地域の選択肢を選び直してください。';return;}
+    const id=++request;if(controller)controller.abort();controller=new AbortController();removeMap();host.replaceChildren();status.textContent='このエリアの公開GTFSから停車順序を検索しています…';
+    try{
+      const res=await fetch(`/api/traffic/bus/gtfs/route-sequences?latitude=${parts[0]}&longitude=${parts[1]}`,{signal:controller.signal,cache:'no-store'});
+      if(!res.ok)throw Error(String(res.status));const data=await res.json();if(request!==id)return;
+      const routes=Array.isArray(data.routes)?data.routes:[];window.__wlGtfsRouteResults=routes;
+      status.textContent=routes.length?`${routes.length}件の停車順序が見つかりました。路線を選択してください。`:data.note||'このエリアでは停車順序を確認できません。';
+      if(routes.length)showList(routes);
+    }catch(e){if(e.name!=='AbortError'&&request===id)status.textContent='路線検索に失敗しました。時間をおいて再試行してください。';}
   });
 })();
 </script>

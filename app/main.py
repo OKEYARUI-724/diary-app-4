@@ -4516,15 +4516,20 @@ def _gtfs_parse(path, source):
         calendars = {c['service_id']:c for c in read('calendar.txt') if c.get('service_id')}
         exceptions = {(e.get('service_id'),e.get('date')):e.get('exception_type') for e in read('calendar_dates.txt')}
         times = {}
+        trip_stop_rows = {}
         for row in read('stop_times.txt'):
             sid = row.get('stop_id')
             if sid and row.get('trip_id') in trips:
                 times.setdefault(sid,[]).append(row)
+                trip_stop_rows.setdefault(row['trip_id'],[]).append(row)
         dates = [row.get('start_date','') for row in calendars.values()]
         dates.extend(e[1] for e in exceptions if e[1])
         ends = [row.get('end_date','') for row in calendars.values()]
         ends.extend(e[1] for e in exceptions if e[1])
-        result = dict(stops=indexed, routes=routes, trips=trips, agencies=agencies,
+        stop_lookup = {r.get('stop_id'): (r, lat, lon) for r, lat, lon in indexed if r.get('stop_id')}
+        for trip_rows in trip_stop_rows.values():
+            trip_rows.sort(key=lambda r: int(r.get('stop_sequence') or 0))
+        result = dict(stops=indexed, stop_lookup=stop_lookup, trip_stop_rows=trip_stop_rows, routes=routes, trips=trips, agencies=agencies,
                       calendars=calendars, exceptions=exceptions, times=times,
                       feed_name=source['name'], credit_url=source['credit_url'], license=source['license'],
                       valid_from=min(dates) if dates else '', valid_until=max(ends) if ends else '')
@@ -4597,6 +4602,89 @@ def check_gtfs_source(source_id: str):
                 'checked_on':datetime.now(timezone.utc).isoformat(),'cached':False}
         _GTFS_STATUS_CACHE[source_id] = {'checked_at':time.monotonic(),'result':result}
         return result
+
+
+# Stop sequences from independently licensed GTFS feeds, nationwide where coverage exists.
+# No ODPT token is used and no outside URL is accepted from the request.
+@app.get('/api/traffic/bus/gtfs/route-sequences')
+def get_gtfs_route_sequences(latitude: float = Query(..., ge=-90, le=90),
+                             longitude: float = Query(..., ge=-180, le=180)):
+    sources = _gtfs_source_candidates(latitude, longitude)
+    if not sources:
+        return {'state':'unavailable','routes':[],
+                'note':'この地域の公開GTFSは未接続です。ODPTまたは事業者の公式案内をご利用ください。'}
+    choices, failures, seen = [], [], set()
+    for source in sources[:8]:
+        try:
+            with _GTFS_LOCK:
+                path = source.get('path') or _gtfs_download_remote(source)
+                feed = _gtfs_parse(path, source)
+        except Exception as exc:
+            print('[GTFS ROUTES]', source['id'], type(exc).__name__, flush=True)
+            failures.append(source['name'])
+            continue
+        # Show only trips from a feed whose calendar is current.
+        today = datetime.now(_GTFSZoneInfo('Asia/Tokyo')).date()
+        if feed['valid_from'] and feed['valid_until']:
+            today_key = today.strftime('%Y%m%d')
+            if not (feed['valid_from'] <= today_key <= feed['valid_until']):
+                continue
+        near_stop_ids = set()
+        for stop, lat, lon in feed['stops']:
+            if _gtfs_distance(latitude, longitude, lat, lon) <= 1500:
+                near_stop_ids.add(stop.get('stop_id'))
+        if not near_stop_ids:
+            continue
+        trip_candidates = []
+        for sid in near_stop_ids:
+            for row in feed['times'].get(sid,[]):
+                tid = row.get('trip_id')
+                if tid and tid not in trip_candidates:
+                    trip_candidates.append(tid)
+                if len(trip_candidates) >= 300:
+                    break
+            if len(trip_candidates) >= 300:
+                break
+        for tid in trip_candidates:
+            trip = feed['trips'].get(tid,{})
+            if not _gtfs_active(feed, trip.get('service_id'), today):
+                continue
+            rows = feed['trip_stop_rows'].get(tid,[])
+            if len(rows) < 2:
+                continue
+            route = feed['routes'].get(trip.get('route_id'),{})
+            stops=[]
+            for record in rows[:160]:
+                found=feed['stop_lookup'].get(record.get('stop_id'))
+                if found is None:
+                    continue
+                stop, lat, lon = found
+                stops.append({'name':stop.get('stop_name') or '停留所名未登録',
+                              'lat':lat,'lon':lon, 'pole_number':'',
+                              'index':len(stops)+1})
+            if len(stops) < 2:
+                continue
+            title=(route.get('route_short_name') or route.get('route_long_name') or
+                   trip.get('trip_headsign') or '名称未登録の路線')
+            signature=(source['id'],trip.get('route_id'),stops[0]['name'],stops[-1]['name'],len(stops))
+            if signature in seen:
+                continue
+            seen.add(signature)
+            agency=feed['agencies'].get(route.get('agency_id',''),{})
+            choices.append({'id':source['id']+':'+str(tid), 'name':title,
+                            'destination':trip.get('trip_headsign') or stops[-1]['name'],
+                            'operator':agency.get('agency_name') or source['name'],
+                            'source':source['name'], 'credit_url':source.get('credit_url',''),
+                            'license':source.get('license',''), 'stops':stops,
+                            'stop_count':len(stops)})
+            if len(choices) >= 40:
+                break
+        if len(choices) >= 40:
+            break
+    return {'state':'ready' if choices else ('error' if failures else 'not_found'),
+            'routes':choices,'failed_sources':failures,
+            'note':'GTFSに収録された停車順序です。道路の実走行経路・リアルタイム運行情報ではありません。'
+                   if choices else 'この地点の近くで有効なGTFSの停車順序が見つかりませんでした。'}
 
 
 @app.get('/api/traffic/bus/timetable')
