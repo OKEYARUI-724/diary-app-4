@@ -4453,6 +4453,58 @@ def _gtfs_source_candidates(lat, lon):
     return result
 
 
+# Historical editions can be supplied from a persistent, operator-approved directory.
+# Format: GTFS_ARCHIVE_DIR/<source_id>/<edition>.zip . We never fabricate past service.
+# Render's /tmp is ephemeral; use a persistent disk or include appropriately licensed
+# archive files in the deployed project when historical timetable access is needed.
+def _gtfs_available_editions(source):
+    result = [source]
+    root = Path(os.environ.get('GTFS_ARCHIVE_DIR', 'static/gtfs/history'))
+    source_id = str(source.get('id', ''))
+    if not re.fullmatch(r'[a-zA-Z0-9_-]{1,100}', source_id):
+        return result
+    archive_dir = root / source_id
+    if archive_dir.is_dir():
+        for path in sorted(archive_dir.glob('*.zip'), reverse=True)[:8]:
+            if path.is_file() and path.stat().st_size <= _GTFS_MAX_ARCHIVE_BYTES:
+                result.append({**source, 'path': path,
+                               'id': source_id + '--history--' + path.stem,
+                               'base_source_id': source_id,
+                               'edition': path.stem,
+                               'name': source['name'] + '（保存版）'})
+    return result
+
+
+def _gtfs_matching_editions(latitude, longitude):
+    return [edition for source in _gtfs_source_candidates(latitude, longitude)
+            for edition in _gtfs_available_editions(source)]
+
+
+def _gtfs_day_covered(feed, selected_date):
+    key = selected_date.strftime('%Y%m%d')
+    return bool(feed['valid_from'] and feed['valid_until']
+                and feed['valid_from'] <= key <= feed['valid_until'])
+
+
+def _gtfs_first_available_day(feed):
+    # Find an actual service day, not just calendar bounds.
+    start = feed.get('valid_from')
+    if not start:
+        return None
+    try:
+        current = datetime.strptime(start, '%Y%m%d').date()
+    except ValueError:
+        return None
+    for i in range(366):
+        candidate = current + timedelta(days=i)
+        if not _gtfs_day_covered(feed, candidate):
+            break
+        if any(_gtfs_active(feed, service, candidate) for service in
+               set(feed['calendars']) | {key[0] for key in feed['exceptions']}):
+            return candidate.isoformat()
+    return None
+
+
 def _gtfs_download_remote(source):
     # Never accept a URL supplied by a user or query parameter (SSRF protection).
     cache_root = Path(os.environ.get('GTFS_CACHE_DIR', '/tmp/withlog_gtfs'))
@@ -4707,12 +4759,14 @@ def _gtfs_matching_feeds(latitude, longitude):
 def gtfs_stop_candidates(latitude: float = Query(..., ge=-90, le=90),
                          longitude: float = Query(..., ge=-180, le=180),
                          name: str = Query('', max_length=120),
-                         radius_m: int = Query(1000, ge=100, le=2000)):
-    sources = _gtfs_matching_feeds(latitude, longitude)
+                         radius_m: int = Query(1000, ge=100, le=2000),
+                         day: Optional[date] = None):
+    sources = _gtfs_matching_editions(latitude, longitude)
     if not sources:
         return {'state': 'unavailable', 'candidates': [], 'sources': [], 'failed_sources': [],
                 'note': 'この地域に接続されたGTFS提供元がありません。公式時刻表をご確認ください。'}
     found, loaded, failed = [], [], []
+    selected_day = day or datetime.now(_GTFSZoneInfo('Asia/Tokyo')).date()
     target = _gtfs_stop_key(name)
     for src in sources:
         try:
@@ -4723,7 +4777,8 @@ def gtfs_stop_candidates(latitude: float = Query(..., ge=-90, le=90),
             print('[GTFS MATCH]', src['id'], type(exc).__name__, flush=True)
             failed.append(src['name'])
             continue
-        loaded.append({'id': src['id'], 'name': src['name'],
+        covered = _gtfs_day_covered(feed, selected_day)
+        loaded.append({'id': src['id'], 'name': src['name'], 'date_covered': covered,
                        'valid_from': feed['valid_from'], 'valid_until': feed['valid_until']})
         for stop, lat, lon in feed['stops']:
             dist = _gtfs_distance(latitude, longitude, lat, lon)
@@ -4736,8 +4791,10 @@ def gtfs_stop_candidates(latitude: float = Query(..., ge=-90, le=90),
                           'stop_code': stop.get('stop_code') or '', 'platform': stop.get('platform_code') or '',
                           'latitude': lat, 'longitude': lon, 'distance_m': round(dist),
                           'has_timetable_records': bool(feed['times'].get(stop.get('stop_id'))),
+                          'date_covered': covered, 'valid_from': feed['valid_from'],
+                          'valid_until': feed['valid_until'],
                           'match': 'exact' if same else 'similar' if similar else 'nearby',
-                          '_sort': (0 if same else 1 if similar else 2, dist)})
+                          '_sort': (0 if covered else 1, 0 if same else 1 if similar else 2, dist)})
     found.sort(key=lambda x: x['_sort'])
     for row in found: row.pop('_sort', None)
     state = 'ready' if found else 'error' if failed and not loaded else 'no_match'
@@ -4756,7 +4813,7 @@ def gtfs_selected_stop_timetable(latitude: float = Query(..., ge=-90, le=90),
     requested = day or datetime.now(tz).date()
     if abs((requested-datetime.now(tz).date()).days) > 30:
         raise HTTPException(status_code=400, detail='検索日は前後30日以内を指定してください')
-    source = next((s for s in _gtfs_matching_feeds(latitude, longitude) if s['id'] == source_id), None)
+    source = next((s for s in _gtfs_matching_editions(latitude, longitude) if s['id'] == source_id), None)
     if source is None:
         raise HTTPException(status_code=404, detail='このエリアでは利用できないGTFS提供元です')
     try:
@@ -4777,7 +4834,8 @@ def gtfs_selected_stop_timetable(latitude: float = Query(..., ge=-90, le=90),
             'valid_from': feed['valid_from'], 'valid_until': feed['valid_until']}
     if not (feed['valid_from'] <= key <= feed['valid_until']):
         return {**meta, 'state': 'out_of_range', 'departures': [],
-                'note': '選択日は、このGTFSの運行カレンダーの有効期間外です。'}
+                'suggested_date': _gtfs_first_available_day(feed),
+                'note': 'この日付に有効なGTFS版が見つかりません。運休を意味しません。旧版データが公開・保存されていれば追加できます。'}
     records = feed['times'].get(stop_id, [])
     if not records:
         return {**meta, 'state': 'no_stop_times', 'departures': [],
