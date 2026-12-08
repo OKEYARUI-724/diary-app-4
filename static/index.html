@@ -16771,6 +16771,16 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
 #trafficPage .odpt-bus-timegrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:7px}
 #trafficPage .odpt-bus-time{min-width:0;text-align:center;font-variant-numeric:tabular-nums;white-space:nowrap}
 #trafficPage .odpt-bus-selected{border:1px solid #a77d61;padding:12px;border-radius:12px;background:#382720;font-weight:800}
+#trafficPage .odpt-route-actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
+#trafficPage .odpt-route-button{padding:8px 12px;border:1px solid #9c7155!important;border-radius:10px!important;background:#70452e!important;color:#fff!important;font-size:12px;cursor:pointer}
+#trafficPage .odpt-route-panel{border:1px solid #79523e;background:#2d211d;border-radius:14px;padding:14px;margin:12px 0;color:#f4e5dc}
+#trafficPage .odpt-route-panel h4{font-weight:800;margin:0 0 8px;font-size:14px}
+#trafficPage .odpt-route-list{list-style:none;counter-reset:stop;margin:10px 0;padding:0;display:grid;gap:0}
+#trafficPage .odpt-route-list li{padding:10px 9px 10px 38px;position:relative;border-left:2px solid #aa7654;margin-left:11px;font-size:12px}
+#trafficPage .odpt-route-list li:before{content:attr(data-index);position:absolute;left:-13px;top:8px;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:#b9784c;color:#fff;font-size:10px;font-weight:800}
+#trafficPage .odpt-route-list li:first-child,#trafficPage .odpt-route-list li:last-child{font-weight:800;color:#ffcc9f}
+#trafficPage .odpt-route-footnote{font-size:11px;color:#d5b9a4;line-height:1.6}
+
 </style>
 <script id="withlog-odpt-bus-script">
 (() => {
@@ -16808,6 +16818,34 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     }
     return m;
   };
+  async function loadPattern(patternId, panel, requestId) {
+    panel.replaceChildren(make('p','odpt-route-footnote','停車するバス停を取得しています…'));
+    try {
+      const resp=await fetch('/api/traffic/bus/odpt/route-pattern?pattern_id='+encodeURIComponent(patternId),{cache:'no-store'});
+      if(!resp.ok) throw Error('HTTP '+resp.status);
+      const data=await resp.json();
+      if(sequence!==requestId || !document.contains(panel))return;
+      panel.replaceChildren();
+      if(data.state!=='ready'){
+        panel.append(make('p','odpt-route-footnote',data.state==='not_found'?'この系統の停車順序は公開されていません。':stateText(data.state)));
+        return;
+      }
+      const stops=Array.isArray(data.items)?data.items:[];
+      panel.append(make('h4','',`${data.title || 'バス系統'} ／ ${stops.length}停留所`));
+      if(stops.length){
+        const first=stops[0].name, last=stops[stops.length-1].name;
+        if(first!=='名称未取得' && last!=='名称未取得') panel.append(make('p','odpt-route-footnote',`${first} → ${last}`));
+        const list=make('ol','odpt-route-list');
+        for(const item of stops){
+          const li=make('li','',item.name+(item.pole_number?'（のりば '+item.pole_number+'）':''));
+          li.dataset.index=String(item.index);
+          list.append(li);
+        }
+        panel.append(list);
+      }else panel.append(make('p','odpt-route-footnote','この系統の停留所情報はありません。'));
+      panel.append(make('p','odpt-route-footnote',data.note || 'ODPTの登録情報です。'));
+    }catch(_){if(sequence===requestId && document.contains(panel))panel.replaceChildren(make('p','odpt-route-footnote','停車順序を取得できませんでした。もう一度選択してください。'));}
+  }
   const renderSchedule = (stop, entries) => {
     stopTicker();
     results.replaceChildren();
@@ -16829,7 +16867,12 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     const note=make('p','odpt-bus-disclaimer');
     const next=make('div','odpt-bus-next');
     const schedule=make('div','');
-    results.append(controls,note,next,schedule);
+    const routeContainer=make('section','odpt-route-panel');
+    routeContainer.append(make('h4','','系統の停車順序'));
+    const routeButtons=make('div','odpt-route-actions');
+    const routeResult=make('div','');
+    routeContainer.append(routeButtons,routeResult);
+    results.append(controls,note,next,schedule,routeContainer);
     function updateCountdown(rows){
       const current=nowJstMinutes();
       const upcoming=rows.filter(r=>timeMinutes(r.time)>=current).sort((a,b)=>timeMinutes(a.time)-timeMinutes(b.time))[0];
@@ -16856,6 +16899,20 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
           grid.append(badge);
         });
         section.append(grid);schedule.append(section);
+      }
+      routeButtons.replaceChildren();routeResult.replaceChildren();
+      const uniquePatterns=[...new Set(selected.rows.map(r=>r.route).filter(r=>/^odpt\.BusroutePattern:[A-Za-z0-9_.:-]+$/.test(r)))].slice(0,20);
+      if(!uniquePatterns.length){
+        routeResult.append(make('p','odpt-route-footnote','ODPTの系統IDが登録されていないため、停車順序を取得できません。'));
+      }else{
+        routeResult.append(make('p','odpt-route-footnote','調べたい系統を選んでください。道路の走行経路とは異なります。'));
+        for(const [i,patternId] of uniquePatterns.entries()){
+          const button=make('button','odpt-route-button',`系統 ${i+1} の停留所を見る`);
+          button.type='button';
+          button.title=patternId;
+          button.addEventListener('click',()=>loadPattern(patternId,routeResult,sequence));
+          routeButtons.append(button);
+        }
       }
       updateCountdown(selected.rows);
       countdownTimer=setInterval(()=>{if(document.contains(next)) updateCountdown(selected.rows);else stopTicker();},60000);

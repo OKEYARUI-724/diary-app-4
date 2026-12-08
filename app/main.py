@@ -3497,7 +3497,7 @@ def _odpt_bus_fetch(kind, filters):
     key = os.getenv('ODPT_API_KEY', '').strip()
     if not key:
         return 'unconfigured', []
-    if kind not in ('BusstopPole', 'BusstopPoleTimetable'):
+    if kind not in ('BusstopPole', 'BusstopPoleTimetable', 'BusroutePattern'):
         return 'error', []
     cache_key = (kind, tuple(sorted(filters.items())))
     with _odpt_bus_lock:
@@ -3633,6 +3633,63 @@ def get_odpt_bus_timetable(pole_id: str = Query(..., max_length=220)):
     entries.sort(key=lambda x: (int(x['time'].split(':')[0]), int(x['time'].split(':')[1])))
     return {'state': state, 'items': entries, 'source': 'ODPT',
             'note': '曜日区分ごとの予定時刻です。選択日の運行便を保証するものではありません。'}
+
+
+
+@app.get('/api/traffic/bus/odpt/route-pattern')
+def get_odpt_bus_route_pattern(pattern_id: str = Query(..., max_length=220)):
+    """Return an ordered ODPT stop list, with names resolved via one filtered stop lookup.
+
+    The route pattern provides the ordered stop IDs; this endpoint never infers
+    road geometry or substitutes OSM stop coordinates for missing ODPT values.
+    """
+    if not re.fullmatch(r'odpt\.BusroutePattern:[A-Za-z0-9_.:-]+', pattern_id):
+        raise HTTPException(400, '系統IDが不正です')
+    state, patterns = _odpt_bus_fetch('BusroutePattern', {'owl:sameAs': pattern_id})
+    if state != 'ready':
+        return {'state': state, 'items': [], 'source': 'ODPT'}
+    pattern = next((r for r in patterns if isinstance(r, dict) and
+                    r.get('owl:sameAs') == pattern_id), None)
+    if pattern is None:
+        return {'state': 'not_found', 'items': [], 'source': 'ODPT',
+                'note': 'この系統の停車順序は公開されていません。'}
+    ordered = pattern.get('odpt:busstopPoleOrder') or []
+    ordered = [r for r in ordered if isinstance(r, dict) and
+               isinstance(r.get('odpt:busstopPole'), str)]
+    ordered.sort(key=lambda r: int(r.get('odpt:index') or 0))
+    ordered = ordered[:180]
+
+    # ODPT BusstopPole supports the odpt:busroutePattern filter. One request
+    # resolves all named stops instead of N per-stop requests.
+    stop_state, poles = _odpt_bus_fetch('BusstopPole', {'odpt:busroutePattern': pattern_id})
+    pole_lookup = {}
+    if stop_state == 'ready':
+        for pole in poles:
+            if isinstance(pole, dict) and isinstance(pole.get('owl:sameAs'), str):
+                pole_lookup[pole['owl:sameAs']] = pole
+    items = []
+    for position, order in enumerate(ordered, 1):
+        pole_id = order['odpt:busstopPole']
+        pole = pole_lookup.get(pole_id, {})
+        latitude, longitude = pole.get('geo:lat'), pole.get('geo:long')
+        items.append({
+            'index': int(order.get('odpt:index') or position),
+            'id': pole_id,
+            'name': _odpt_bus_text(pole.get('dc:title')) or '名称未取得',
+            'pole_number': _odpt_bus_text(pole.get('odpt:busstopPoleNumber')),
+            'lat': latitude if isinstance(latitude, (float, int)) and -90 <= latitude <= 90 else None,
+            'lon': longitude if isinstance(longitude, (float, int)) and -180 <= longitude <= 180 else None,
+        })
+    return {
+        'state': 'ready', 'source': 'ODPT', 'pattern_id': pattern_id,
+        'title': _odpt_bus_text(pattern.get('dc:title')),
+        'operator': _odpt_bus_operator_name(pattern.get('odpt:operator')),
+        'stops_state': stop_state,
+        'items': items,
+        'note': ('ODPTが公開する系統の停留所通過順です。道路の走行経路や実際の運行状況を示すものではありません。'
+                 if stop_state == 'ready' else
+                 '停留所名称の取得に失敗しました。順序とIDのみ表示しています。'),
+    }
 
 
 # TRAFFIC / BUS: Key-free, read-only OpenStreetMap stop and route discovery.
