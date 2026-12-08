@@ -7282,6 +7282,21 @@ html body #appView #withlogFeedTabBar #tabMemoryMap:focus-visible {
           <div><h3>BUS EXPLORER <span class="traffic-bus-beta">地図データ</span></h3><p>OpenStreetMapに登録されたバス停・路線を地域から探す</p></div>
           <span class="traffic-bus-caption">時刻表は公開GTFS対応エリアのみ・運行状況と車両位置は未接続</span>
         </div>
+        <section id="busQuickFinder" class="bus-quick-finder" aria-label="バスのかんたん検索">
+          <div class="bus-quick-title"><div><span class="bus-quick-eyebrow">FIND YOUR BUS</span><h3>バスを探す</h3><p>停留所名や路線名を入力して、時刻表・ルート・地図をすぐに確認できます。</p></div></div>
+          <div class="bus-quick-tabs" role="group" aria-label="バスの検索方法">
+            <button type="button" data-bus-quick="timetable" aria-pressed="true">時刻表を探す</button>
+            <button type="button" data-bus-quick="route" aria-pressed="false">路線を探す</button>
+            <button type="button" data-bus-quick="map" aria-pressed="false">地図から探す</button>
+          </div>
+          <form id="busQuickForm" class="bus-quick-search" role="search">
+            <label for="busQuickInput" id="busQuickLabel">停留所名</label>
+            <input id="busQuickInput" type="search" maxlength="80" autocomplete="off" placeholder="例：東京駅八重洲口、札幌駅、中沼中央" aria-describedby="busQuickHelp">
+            <button type="submit" id="busQuickSubmit">検索する</button>
+          </form>
+          <p id="busQuickHelp" class="bus-quick-help" role="status" aria-live="polite">時刻表はODPT対応停留所を検索します。見つからない場合は地図からGTFS停留所も探せます。</p>
+          <div class="bus-quick-actions"><button id="busQuickGtfs" type="button">GTFSの時刻表を地図から探す</button><button id="busQuickAdvanced" type="button" aria-expanded="false" aria-controls="busQuickAdvancedPanel">エリア・検索範囲の設定 ▾</button></div>
+        </section>
         <section class="traffic-gtfs-health" aria-label="公開GTFS接続確認">
           <button id="trafficGtfsSourcesToggle" type="button" aria-expanded="false" aria-controls="trafficGtfsSourcesPanel">公開GTFSの接続状況を確認 ▾</button>
           <div id="trafficGtfsSourcesPanel" class="hidden" aria-live="polite"></div>
@@ -17266,6 +17281,97 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       if(routes.length)showList(routes);
     }catch(e){if(e.name!=='AbortError'&&request===id)status.textContent='路線検索に失敗しました。時間をおいて再試行してください。';}
   });
+})();
+</script>
+<style id="withlog-bus-simple-ui-2026">
+#trafficPage #trafficBusPanel{--bus-accent:#d88f58;--bus-ink:#f7e9df}
+#trafficPage .bus-quick-finder{padding:22px;border:1px solid rgba(216,143,88,.35);border-radius:23px;background:linear-gradient(125deg,#35251f,#241d1c 72%);margin:15px 0 18px;color:var(--bus-ink);scroll-margin-top:175px}
+#trafficPage .bus-quick-eyebrow{display:block;font-size:10px;letter-spacing:.16em;color:#e8a775;font-weight:900;margin-bottom:5px}
+#trafficPage .bus-quick-title h3{font-size:24px;font-weight:900;margin:0 0 5px;color:#fff}
+#trafficPage .bus-quick-title p{font-size:12px;line-height:1.6;color:#d8bfb1;margin:0 0 17px}
+#trafficPage .bus-quick-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:17px}
+#trafficPage .bus-quick-tabs button{background:#463229!important;border:1px solid #70513d!important;border-radius:12px!important;padding:12px 7px;color:#ead1c1!important;font-size:13px;font-weight:850;min-height:45px;cursor:pointer}
+#trafficPage .bus-quick-tabs button[aria-pressed="true"]{background:#be7949!important;border-color:#efb186!important;color:#fff!important}
+#trafficPage .bus-quick-search{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center}
+#trafficPage .bus-quick-search label{font-size:12px;font-weight:800;color:#ecd0bb;white-space:nowrap}
+#trafficPage #busQuickInput{width:100%;min-width:0;background:#493329!important;color:white!important;border:1px solid #77533e!important;border-radius:12px!important;padding:13px 14px;font-size:14px}
+#trafficPage #busQuickInput::placeholder{color:#c7a997!important}
+#trafficPage #busQuickSubmit{background:#c38351!important;color:#fff!important;border:0!important;border-radius:12px!important;padding:13px 20px;min-height:46px;font-weight:850;white-space:nowrap}
+#trafficPage .bus-quick-help{min-height:22px;margin:12px 0 4px;font-size:11px;line-height:1.6;color:#e4c5b1}
+#trafficPage .bus-quick-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:11px}
+#trafficPage .bus-quick-actions button{padding:8px 11px;border:1px solid #6f4b39!important;border-radius:10px!important;background:#362820!important;color:#e8c8b1!important;font-size:11px;font-weight:750}
+#trafficPage #trafficBusPanel[data-simple-mode="timetable"] #trafficGtfsRoutePanel,#trafficPage #trafficBusPanel[data-simple-mode="map"] #trafficGtfsRoutePanel{display:none!important}
+#trafficPage #trafficBusPanel[data-simple-mode="route"] .traffic-odpt-bus,#trafficPage #trafficBusPanel[data-simple-mode="map"] .traffic-odpt-bus{display:none!important}
+#trafficPage #trafficBusPanel:not(.bus-advanced-open)>.traffic-bus-tools{display:none!important}
+#trafficPage #trafficBusPanel>.traffic-gtfs-health{margin-top:12px;opacity:.9}
+#trafficPage .traffic-bus-layout,#trafficPage .traffic-bus-detail,#trafficPage .traffic-odpt-bus,#trafficPage #trafficGtfsRoutePanel{scroll-margin-top:180px}
+#trafficPage #trafficBusPanel[data-simple-mode="timetable"] .traffic-bus-layout{margin-top:16px}
+#trafficPage .traffic-bus-result-heading strong{letter-spacing:0}
+@media(max-width:700px){#trafficPage .bus-quick-finder{padding:15px;border-radius:17px}#trafficPage .bus-quick-title h3{font-size:20px}#trafficPage .bus-quick-search{grid-template-columns:1fr auto}#trafficPage .bus-quick-search label{grid-column:1/-1}#trafficPage #busQuickSubmit{padding:12px}#trafficPage .bus-quick-tabs button{font-size:11px;padding:10px 3px}}
+</style>
+<script id="withlog-bus-simple-controller-2026">
+(() => {
+  const $ = id => document.getElementById(id);
+  const root=$('trafficBusPanel'), form=$('busQuickForm'), input=$('busQuickInput');
+  if(!root||!form||!input)return;
+  const hints={
+    timetable:['停留所名','例：東京駅八重洲口、札幌駅、中沼中央','ODPTの登録停留所を検索します。対象外の停留所は「GTFSの時刻表を地図から探す」を利用してください。'],
+    route:['路線・系統名','例：東16、高速いわない号、空港連絡','地図の表示エリアで路線名を絞り込みます。遠方の路線は地域を変更して再検索してください。'],
+    map:['バス停・地名','例：中沼中央、東京駅、札幌駅','地図を動かして検索範囲を変えられます。エリア設定から全国の都市を選択できます。']
+  };
+  let mode='timetable';
+  const scrollTo = el => el?.scrollIntoView({behavior:'smooth',block:'start'});
+  function setMode(next,scroll=false){
+    if(!hints[next])return;
+    mode=next;root.dataset.simpleMode=next;
+    root.querySelectorAll('[data-bus-quick]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.busQuick===next)));
+    $('busQuickLabel').textContent=hints[next][0];input.placeholder=hints[next][1];
+    $('busQuickHelp').textContent=hints[next][2];
+    $('busQuickGtfs').hidden=next!=='timetable';
+    if(scroll)scrollTo($('busQuickFinder'));
+  }
+  function chooseCategory(category){const button=root.querySelector(`[data-bus-kind="${category}"]`);button?.click();}
+  root.querySelectorAll('[data-bus-quick]').forEach(b=>b.addEventListener('click',()=>setMode(b.dataset.busQuick)));
+  $('busQuickAdvanced').addEventListener('click',()=>{
+    const opened=root.classList.toggle('bus-advanced-open');
+    $('busQuickAdvanced').setAttribute('aria-expanded',String(opened));
+    $('busQuickAdvanced').textContent=opened?'エリア・検索範囲の設定を閉じる ▴':'エリア・検索範囲の設定 ▾';
+    if(opened)scrollTo(root.querySelector('.traffic-bus-tools'));
+  });
+  $('busQuickGtfs').addEventListener('click',()=>{
+    setMode('map');root.classList.add('bus-advanced-open');
+    $('busQuickAdvanced').setAttribute('aria-expanded','true');
+    $('busQuickAdvanced').textContent='エリア・検索範囲の設定を閉じる ▴';
+    $('busQuickHelp').textContent='地図で対象のバス停を選び、下にある「GTFS 時刻表・停留所照合」から候補を検索してください。';
+    scrollTo(root.querySelector('.traffic-bus-layout'));
+  });
+  form.addEventListener('submit',e=>{
+    e.preventDefault();const term=input.value.trim();
+    if(mode==='timetable'){
+      if(term.length<2){$('busQuickHelp').textContent='停留所名を2文字以上入力してください。';input.focus();return;}
+      const query=$('trafficOdptBusQuery');query.value=term;
+      scrollTo(root.querySelector('.traffic-odpt-bus'));
+      if(typeof query.form?.requestSubmit==='function')query.form.requestSubmit();
+      else query.form?.querySelector('button[type="submit"]')?.click();
+      $('busQuickHelp').textContent='ODPTで停留所を検索中です。対象外の場合は地図からGTFSの候補を探せます。';
+    }else{
+      setMode(mode);
+      const local=$('trafficBusSearch');local.value=term;local.dispatchEvent(new Event('input',{bubbles:true}));
+      chooseCategory(mode==='route'?'route':'stop');
+      if(mode==='route' && $('trafficBusRoutesLoad') && !$('trafficBusRoutesLoad').disabled){
+        $('trafficBusRoutesLoad').click();
+      }
+      if(mode==='route'){
+        $('busQuickHelp').textContent='地図の範囲内の一般・地方路線を表示します。高速・都市間／空港連絡は結果欄で種類を切り替えてください。';
+        scrollTo(root.querySelector('.traffic-bus-results'));
+      }else{
+        $('busQuickHelp').textContent='地図上のバス停を選ぶと、ODPT・GTFSの時刻表にも進めます。未検索なら「この地図の範囲を検索」を押してください。';
+        scrollTo(root.querySelector('.traffic-bus-layout'));
+      }
+    }
+  });
+  // Keep the area/radius tools accessible whenever bus map is opened from a new search.
+  setMode('timetable');
 })();
 </script>
 </body>
