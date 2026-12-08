@@ -16842,12 +16842,27 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     resetBusAreaResults('検索範囲を変更しました。「この地図の範囲を検索」を押してください。');
   });
   $('trafficBusRoutesLoad').addEventListener('click', () => void loadBusRoutes());
+  // Selecting an area now searches automatically. A generation counter keeps
+  // queued callbacks from an older selection from loading the wrong area.
+  let busAreaAutoSearchGeneration = 0;
+  function autoSearchSelectedBusArea(center, zoom, message) {
+    if (!ensureBusMap()) return;
+    const generation = ++busAreaAutoSearchGeneration;
+    resetBusAreaResults(message);
+    busMap.setView(center, zoom);
+    updateBusRadiusLabel();
+    // setView updates Leaflet synchronously; defer the network request so its
+    // center and viewport radius reflect the newly selected map position.
+    setTimeout(() => {
+      if (generation !== busAreaAutoSearchGeneration || mode !== 'bus' || !isOpen()) return;
+      void loadBus();
+    }, 0);
+  }
   $('trafficBusArea').addEventListener('change', event => {
-    if (event.target.value === 'custom' || !ensureBusMap()) return;
+    if (event.target.value === 'custom') return;
     const point = event.target.value.split(',').map(Number);
-    if (point.length !== 2 || !point.every(Number.isFinite)) return;
-    resetBusAreaResults('エリアを変更しました。「このエリアを検索」でバス停を取得してください。');
-    busMap.setView(point, 13);
+    if (point.length !== 2 || !point.every(Number.is)) return;
+    autoSearchSelectedBusArea(point, 13, '選択したエリアのバス停を自動検索しています…');
   });
   $('trafficBusLocate').addEventListener('click', () => {
     if (!navigator.geolocation) {busMsg('この端末では現在地を取得できません。');return;}
@@ -16855,9 +16870,9 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     navigator.geolocation.getCurrentPosition(
       pos => {
         if (!ensureBusMap()) return;
-        resetBusAreaResults('現在地の周辺に移動しました。「このエリアを検索」を押してください。');
-        busMap.setView([pos.coords.latitude, pos.coords.longitude], 14);
         $('trafficBusArea').value = 'custom';
+        autoSearchSelectedBusArea([pos.coords.latitude, pos.coords.longitude], 14,
+          '現在地周辺のバス停を自動検索しています…');
       },
       () => busMsg('現在地を取得できませんでした。エリア選択または地図移動をご利用ください。'),
       {enableHighAccuracy: false, timeout: 10000, maximumAge: 300000}
