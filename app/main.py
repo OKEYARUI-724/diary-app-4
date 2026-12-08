@@ -4692,6 +4692,132 @@ def get_gtfs_route_sequences(latitude: float = Query(..., ge=-90, le=90),
                    if choices else 'この地点の近くで有効なGTFSの停車順序が見つかりませんでした。'}
 
 
+# Nationwide GTFS stop matching. Providers remain the explicit licensed allowlist.
+# Use the exact feed stop_id after user confirmation rather than mixing nearby platforms.
+def _gtfs_stop_key(value):
+    import unicodedata
+    return re.sub(r'[\s\u3000()（）・\-ー]+', '', unicodedata.normalize('NFKC', str(value or '')).lower())
+
+
+def _gtfs_matching_feeds(latitude, longitude):
+    return _gtfs_source_candidates(latitude, longitude)
+
+
+@app.get('/api/traffic/bus/gtfs/stop-candidates')
+def gtfs_stop_candidates(latitude: float = Query(..., ge=-90, le=90),
+                         longitude: float = Query(..., ge=-180, le=180),
+                         name: str = Query('', max_length=120),
+                         radius_m: int = Query(1000, ge=100, le=2000)):
+    sources = _gtfs_matching_feeds(latitude, longitude)
+    if not sources:
+        return {'state': 'unavailable', 'candidates': [], 'sources': [], 'failed_sources': [],
+                'note': 'この地域に接続されたGTFS提供元がありません。公式時刻表をご確認ください。'}
+    found, loaded, failed = [], [], []
+    target = _gtfs_stop_key(name)
+    for src in sources:
+        try:
+            with _GTFS_LOCK:
+                path = src.get('path') or _gtfs_download_remote(src)
+                feed = _gtfs_parse(path, src)
+        except Exception as exc:
+            print('[GTFS MATCH]', src['id'], type(exc).__name__, flush=True)
+            failed.append(src['name'])
+            continue
+        loaded.append({'id': src['id'], 'name': src['name'],
+                       'valid_from': feed['valid_from'], 'valid_until': feed['valid_until']})
+        for stop, lat, lon in feed['stops']:
+            dist = _gtfs_distance(latitude, longitude, lat, lon)
+            if dist > radius_m: continue
+            key = _gtfs_stop_key(stop.get('stop_name'))
+            same = bool(target and key == target)
+            similar = bool(target and key and (target in key or key in target))
+            found.append({'source_id': src['id'], 'source': src['name'],
+                          'stop_id': stop.get('stop_id'), 'name': stop.get('stop_name') or '名称未登録',
+                          'stop_code': stop.get('stop_code') or '', 'platform': stop.get('platform_code') or '',
+                          'latitude': lat, 'longitude': lon, 'distance_m': round(dist),
+                          'has_timetable_records': bool(feed['times'].get(stop.get('stop_id'))),
+                          'match': 'exact' if same else 'similar' if similar else 'nearby',
+                          '_sort': (0 if same else 1 if similar else 2, dist)})
+    found.sort(key=lambda x: x['_sort'])
+    for row in found: row.pop('_sort', None)
+    state = 'ready' if found else 'error' if failed and not loaded else 'no_match'
+    return {'state': state, 'candidates': found[:65], 'sources': loaded, 'failed_sources': failed,
+            'note': ('候補の事業者・乗り場を確認して選択してください。近い停留所が同じ乗り場とは限りません。'
+                     if found else '検索範囲内でGTFS停留所が見つかりませんでした。名称・座標・データ収録範囲をご確認ください。')}
+
+
+@app.get('/api/traffic/bus/gtfs/stop-timetable')
+def gtfs_selected_stop_timetable(latitude: float = Query(..., ge=-90, le=90),
+                                  longitude: float = Query(..., ge=-180, le=180),
+                                  source_id: str = Query(..., max_length=120),
+                                  stop_id: str = Query(..., max_length=250),
+                                  day: Optional[date] = None):
+    tz = _GTFSZoneInfo('Asia/Tokyo')
+    requested = day or datetime.now(tz).date()
+    if abs((requested-datetime.now(tz).date()).days) > 30:
+        raise HTTPException(status_code=400, detail='検索日は前後30日以内を指定してください')
+    source = next((s for s in _gtfs_matching_feeds(latitude, longitude) if s['id'] == source_id), None)
+    if source is None:
+        raise HTTPException(status_code=404, detail='このエリアでは利用できないGTFS提供元です')
+    try:
+        with _GTFS_LOCK:
+            path = source.get('path') or _gtfs_download_remote(source)
+            feed = _gtfs_parse(path, source)
+    except Exception as exc:
+        print('[GTFS STOP TIMETABLE]', source_id, type(exc).__name__, flush=True)
+        return {'state': 'source_error', 'departures': [], 'note': 'GTFSの取得に失敗しました。提供元の接続状況を確認してください。'}
+    point = feed['stop_lookup'].get(stop_id)
+    if not point or _gtfs_distance(latitude, longitude, point[1], point[2]) > 2000:
+        raise HTTPException(status_code=404, detail='指定停留所が付近のGTFSに見つかりません')
+    stop = point[0]
+    key = requested.strftime('%Y%m%d')
+    meta = {'source': source['name'], 'license': source['license'],
+            'credit_url': source['credit_url'], 'stop_name': stop.get('stop_name'),
+            'stop_id': stop_id, 'date': requested.isoformat(),
+            'valid_from': feed['valid_from'], 'valid_until': feed['valid_until']}
+    if not (feed['valid_from'] <= key <= feed['valid_until']):
+        return {**meta, 'state': 'out_of_range', 'departures': [],
+                'note': '選択日は、このGTFSの運行カレンダーの有効期間外です。'}
+    records = feed['times'].get(stop_id, [])
+    if not records:
+        return {**meta, 'state': 'no_stop_times', 'departures': [],
+                'note': '停留所は収録されていますが、発着時刻データが登録されていません。'}
+    departures = []
+    for record in records:
+        trip = feed['trips'].get(record.get('trip_id'), {})
+        if not _gtfs_active(feed, trip.get('service_id'), requested): continue
+        stamp = record.get('departure_time') or record.get('arrival_time') or ''
+        parts = stamp.split(':')
+        try:
+            if len(parts) != 3: continue
+            hh, mm, ss = map(int, parts)
+            if not (0 <= hh <= 47 and 0 <= mm < 60 and 0 <= ss < 60): continue
+        except (TypeError, ValueError): continue
+        route = feed['routes'].get(trip.get('route_id'), {})
+        agency = feed['agencies'].get(route.get('agency_id', ''), {})
+        departures.append({'time':f'{hh:02d}:{mm:02d}',
+                           'route':route.get('route_short_name') or route.get('route_long_name') or '系統未登録',
+                           'destination':trip.get('trip_headsign') or '行先未登録',
+                           'operator':agency.get('agency_name') or source['name'],
+                           'stop':stop.get('stop_name')})
+    departures.sort(key=lambda x: tuple(map(int,x['time'].split(':'))))
+    next_departure = None
+    now = datetime.now(tz)
+    if requested == now.date():
+        midnight = datetime.combine(requested, datetime.min.time(), tzinfo=tz)
+        for item in departures:
+            hh, mm = map(int, item['time'].split(':'))
+            departure_at = midnight + timedelta(hours=hh, minutes=mm)
+            if departure_at >= now:
+                next_departure = {**item, 'departure_at': departure_at.isoformat()}
+                break
+    return {**meta, 'state': 'ready' if departures else 'no_service',
+            'departures': departures[:180], 'total_departures': len(departures),
+            'next_departure': next_departure,
+            'note': 'GTFSの予定時刻です。遅延・運休などのリアルタイム情報は反映しません。' if departures
+                    else '停留所は見つかりましたが、指定日に運行する便は登録されていません。'}
+
+
 @app.get('/api/traffic/bus/timetable')
 def get_gtfs_bus_timetable(latitude: float = Query(...,ge=-90,le=90),
                            longitude: float = Query(...,ge=-180,le=180),

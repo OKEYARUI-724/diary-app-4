@@ -6970,6 +6970,13 @@ html body #appView #withlogFeedTabBar #tabMemoryMap:focus-visible {
 #trafficPage .traffic-bus-timetable-row strong{color:#ffb374;font-variant-numeric:tabular-nums}
 #trafficPage .traffic-bus-gtfs-credit{display:block;margin-top:8px;color:#d7bca7;font-size:10px}
 #trafficPage .traffic-bus-gtfs-credit a{color:#ffb374;text-decoration:underline}
+#trafficPage .traffic-gtfs-match-note{font-size:11px;color:#dec2ae;margin-top:9px;line-height:1.6}
+#trafficPage .traffic-gtfs-match-candidates{font-size:11px;color:#efd5c1;margin:10px 0}
+#trafficPage .traffic-gtfs-match-warning{color:#ffc18a;font-size:11px;margin:8px 0}
+#trafficPage .traffic-gtfs-match-picker{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}
+#trafficPage .traffic-gtfs-match-picker select{min-width:210px;max-width:100%;flex:1;padding:11px;color:#f7e6d5!important;background:#4a3227!important;border:1px solid #75533e!important;border-radius:11px!important}
+#trafficPage .traffic-gtfs-match-radius{padding:10px;background:#4a3227!important;color:#f7e6d5!important;border-radius:11px!important}
+
 </style>
 
 <style id="withlog-tokyo-airport-schedule-style">
@@ -16210,111 +16217,114 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
   }
   function attachBusTimetable(stop, host) {
     const section = node('section', 'traffic-bus-timetable');
-    const heading = node('h5', 'traffic-bus-subheading', 'GTFS 時刻表');
+    const heading = node('h5', 'traffic-bus-subheading', 'GTFS 時刻表・停留所照合');
+    const description = node('p', 'traffic-gtfs-match-note', '全国の接続済みGTFSを名称と座標で照合します。候補から正しい事業者・乗り場を選んでください。');
     const controls = node('div', 'traffic-bus-timetable-controls');
     const day = node('input', 'traffic-bus-day');
     day.type = 'date';
-    const now = new Date();
-    const japaneseDate = new Date(now.toLocaleString('en-US', {timeZone:'Asia/Tokyo'}));
-    const fmt = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-    day.value = fmt(japaneseDate);
-    const button = node('button', 'traffic-bus-timetable-button', '時刻表を表示');
-    button.type = 'button';
+    const fmt = d => {
+      const a = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(d);
+      const o = Object.fromEntries(a.map(x=>[x.type,x.value]));
+      return `${o.year}-${o.month}-${o.day}`;
+    };
+    day.value = fmt(new Date());
+    const find = node('button','traffic-bus-timetable-button','候補停留所を検索');
+    find.type='button';
+    const radius = node('select','traffic-gtfs-match-radius');
+    for (const [value,title] of [['400','周辺400m'],['1000','周辺1km'],['2000','周辺2km']]) {
+      const opt=document.createElement('option');opt.value=value;opt.textContent=title;radius.append(opt);
+    }
+    radius.value='1000';
+    const candidateHost = node('div','traffic-gtfs-match-candidates');
     const output = node('div','traffic-bus-timetable-output');
-    output.textContent = '公開GTFSデータが接続されている停留所で発車時刻を確認できます。';
-    controls.append(day,button);
+    controls.append(day,radius,find);
     const official = node('a','traffic-bus-detail-link','公式時刻表を検索 ↗');
-    official.href = 'https://www.google.com/search?q=' + encodeURIComponent([stop.name,stop.operator,'バス停 公式 時刻表'].filter(Boolean).join(' '));
-    official.target = '_blank'; official.rel = 'noopener noreferrer';
-    section.append(heading,controls,output,official);
+    official.href = 'https://www.google.com/search?q='+encodeURIComponent([stop.name,stop.operator,'バス停 公式 時刻表'].filter(Boolean).join(' '));
+    official.target='_blank';official.rel='noopener noreferrer';
+    section.append(heading,description,controls,candidateHost,output,official);
     host.append(section);
-    let countdownTimer = null;
-    const clearCountdown = () => {
-      if (countdownTimer !== null) { clearInterval(countdownTimer); countdownTimer = null; }
+    let chosen=null,controller=null,serial=0,timer=null;
+    const cancel=()=>{serial++;controller?.abort();controller=null;if(timer!==null){clearInterval(timer);timer=null;}};
+    const requestJson=async (path,params,token)=>{
+      const response=await fetch(path+'?'+new URLSearchParams(params),{signal:controller.signal,cache:'no-store'});
+      if (!response.ok)throw new Error('HTTP '+response.status);
+      const data=await response.json();
+      if (token!==serial || !section.isConnected)return null;
+      return data;
     };
-    const showNextDeparture = (data) => {
-      clearCountdown();
-      const card = node('div','traffic-bus-next');
-      if (data.date !== fmt(new Date(new Date().toLocaleString('en-US', {timeZone:'Asia/Tokyo'})))) {
-        card.textContent = '選択日の時刻表です。次の発車カウントダウンは本日のみ表示します。';
-        output.append(card);
-        return;
-      }
-      const next = data.next_departure;
-      if (!next?.departure_at) {
-        card.textContent = 'この停留所周辺で、本日これ以降の発車予定は見つかりませんでした。';
-        output.append(card);
-        return;
-      }
-      const headline = node('strong');
-      const description = node('small','',`${next.time}発 ／ ${next.route} ／ ${next.destination} ／ ${next.stop}`);
-      card.append(headline,description);
-      output.append(card);
-      const target = Date.parse(next.departure_at);
-      const update = () => {
-        if (!card.isConnected) { clearCountdown(); return; }
-        const minutes = Math.ceil((target - Date.now()) / 60000);
-        headline.textContent = minutes > 0 ? `次の発車まで あと${minutes}分` :
-          minutes === 0 ? 'まもなく発車予定' : '表示した発車時刻を過ぎました（再読み込みで更新）';
-      };
-      update();
-      countdownTimer = setInterval(update,60000);
-    };
-    const load = async () => {
-      clearCountdown();
-      cancelBusTimetable();
-      const request = busTimetableRequest;
-      busTimetableController = new AbortController();
-      button.disabled = true;
-      output.textContent = '時刻表を確認中…';
+    const showTimetable = async () => {
+      if (!chosen)return;
+      cancel();const token=serial;controller=new AbortController();
+      output.textContent='選択したGTFS停留所の時刻表を取得しています…';
       try {
-        const query = new URLSearchParams({latitude:String(stop.lat), longitude:String(stop.lon),day:day.value});
-        const response = await fetch('/api/traffic/bus/timetable?' + query, {signal:busTimetableController.signal,cache:'no-store'});
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const data = await response.json();
-        if (request !== busTimetableRequest || !section.isConnected) return;
+        const data=await requestJson('/api/traffic/bus/gtfs/stop-timetable',{
+          latitude:stop.lat,longitude:stop.lon,source_id:chosen.source_id,stop_id:chosen.stop_id,day:day.value},token);
+        if(!data)return;
         output.replaceChildren();
-        if (data.state !== 'ready') {
-          output.append(node('p','',data.note || '該当する時刻表がありません。'));
-          if (data.supported_areas?.length) output.append(node('p','','公開GTFS自動連携の対応エリア：'+data.supported_areas.join('・')));
-          for (const feed of (data.feeds || [])) {
-            if (!feed.credit_url) continue;
-            const credit = node('a','traffic-bus-gtfs-credit',`${feed.name}（${feed.license}）の提供元 ↗`);
-            credit.href=feed.credit_url; credit.target='_blank'; credit.rel='noopener noreferrer';
-            output.append(credit);
+        output.append(node('p','',`${data.source||chosen.source} ／ ${data.stop_name||chosen.name} ／ ${data.date||day.value}`));
+        if(data.state!=='ready'){
+          output.append(node('p','traffic-gtfs-match-warning',data.note||'時刻表が見つかりませんでした。'));
+          if(data.state==='out_of_range')output.append(node('p','',`データ有効期間：${data.valid_from||'不明'} ～ ${data.valid_until||'不明'}`));
+        }else{
+          if(data.next_departure?.departure_at && data.date===fmt(new Date())){
+            const card=node('div','traffic-bus-next');const title=node('strong');
+            card.append(title,node('small','',`${data.next_departure.time} ／ ${data.next_departure.route} ／ ${data.next_departure.destination}`));
+            output.append(card);
+            const update=()=>{
+              if(!card.isConnected){clearInterval(timer);timer=null;return;}
+              const m=Math.ceil((Date.parse(data.next_departure.departure_at)-Date.now())/60000);
+              title.textContent=m>0?`次の発車予定まで あと${m}分`:m===0?'まもなく発車予定':'表示時刻を過ぎました。再取得してください。';
+            };
+            update();timer=setInterval(update,60000);
           }
-        } else {
-          output.append(node('p','',`${data.date} ／ ${data.departures.length}件 ／ 公開GTFS: ${data.feed_name}`));
-          showNextDeparture(data);
-          const matched = node('p','',`停留所は座標から180m以内で照合しています。事業者・乗り場と一致するかご確認ください。`);
-          output.append(matched);
-          const table = node('div','traffic-bus-timetable-list');
-          for (const departure of data.departures) {
-            const row = node('div','traffic-bus-timetable-row');
-            row.append(node('strong','',departure.time),node('span','',`${departure.route} ／ ${departure.destination} ／ ${departure.stop} (${departure.operator})`));
-            table.append(row);
+          output.append(node('p','',`${data.total_departures||data.departures.length}件の予定発車時刻`));
+          const table=node('div','traffic-bus-timetable-list');
+          for(const d of data.departures||[]){
+            const row=node('div','traffic-bus-timetable-row');
+            row.append(node('strong','',d.time),node('span','',`${d.route} ／ ${d.destination} ／ ${d.operator}`));table.append(row);
           }
-          output.append(table,node('p','',data.note || '時刻は予定時刻です。'));
-          for (const feed of (data.feeds || [])) {
-            const credit = node('p','traffic-bus-gtfs-credit',`データ提供：${feed.name} ／ ${feed.license}`);
-            if (feed.credit_url) {
-              const link = node('a','','提供元・利用条件を確認 ↗');
-              link.href = feed.credit_url; link.target = '_blank'; link.rel = 'noopener noreferrer';
-              credit.append(' ／ ',link);
-            }
-            output.append(credit);
-          }
+          output.append(table,node('p','',data.note||''));
         }
-      } catch (error) {
-        if (request === busTimetableRequest && error.name !== 'AbortError')
-          output.textContent = '時刻表の取得に失敗しました。通信状態をご確認ください。';
-      } finally {
-        if (request === busTimetableRequest) button.disabled = false;
-      }
+        if(data.credit_url){const a=node('a','traffic-bus-gtfs-credit',`${data.source} ／ ${data.license} ／ データ提供元 ↗`);a.href=data.credit_url;a.target='_blank';a.rel='noopener noreferrer';output.append(a);}
+      }catch(e){if(e.name!=='AbortError' && token===serial)output.textContent='GTFS時刻表の取得に失敗しました。接続状態をご確認ください。';}
     };
-    button.addEventListener('click', () => void load());
-    day.addEventListener('change', () => void load());
-    void load();
+    const search = async () => {
+      cancel();chosen=null;const token=serial;controller=new AbortController();
+      candidateHost.textContent='GTFS停留所候補を探しています…';output.replaceChildren();
+      try{
+        const data=await requestJson('/api/traffic/bus/gtfs/stop-candidates',{
+          latitude:stop.lat,longitude:stop.lon,name:stop.name,radius_m:radius.value},token);
+        if(!data)return;
+        candidateHost.replaceChildren();
+        candidateHost.append(node('p','',data.note||''));
+        if(data.failed_sources?.length)candidateHost.append(node('p','traffic-gtfs-match-warning','取得失敗：'+data.failed_sources.join('、')));
+        const choices=(data.candidates||[]).filter(c=>c.stop_id);
+        if(!choices.length){
+          const msg=data.state==='unavailable'?'この地域のGTFSは未接続です。':
+            data.state==='error'?'GTFSの取得に失敗しました。':'付近に登録済みGTFS停留所がありません。検索範囲を広げてください。';
+          output.append(node('p','traffic-gtfs-match-warning',msg));return;
+        }
+        candidateHost.append(node('p','',`${choices.length}件の候補（最大65件）／名称が似ていても別の乗り場の場合があります。`));
+        const select=node('select','traffic-gtfs-match-select');
+        for(let i=0;i<choices.length;i++){
+          const c=choices[i],option=document.createElement('option');option.value=String(i);
+          option.textContent=`${c.name} ／ ${c.source} ／ 約${c.distance_m}m${c.platform?' ／ 乗り場'+c.platform:''}${c.has_timetable_records?'':' ／ 時刻登録なし'}`;
+          select.append(option);
+        }
+        const open=node('button','traffic-bus-timetable-button','この停留所の時刻表を表示');open.type='button';
+        const box=node('div','traffic-gtfs-match-picker');box.append(select,open);candidateHost.append(box);
+        const choose=()=>{chosen=choices[Number(select.value)]||null;};
+        select.addEventListener('change',()=>{choose();output.textContent='候補を選択しました。「この停留所の時刻表を表示」を押してください。';});
+        open.addEventListener('click',()=>{choose();void showTimetable();});
+        choose();
+        if(choices.length===1 && chosen.has_timetable_records)void showTimetable();
+        else output.textContent='候補を選んで時刻表を表示してください。';
+      }catch(e){if(e.name!=='AbortError'&&token===serial){candidateHost.textContent='停留所候補の取得に失敗しました。通信状態をご確認ください。';}}
+    };
+    find.addEventListener('click',()=>void search());
+    radius.addEventListener('change',()=>void search());
+    day.addEventListener('change',()=>{if(chosen)void showTimetable();});
+    void search();
   }
   function showBusDetail(item, type = 'stop') {
     cancelBusTimetable();
