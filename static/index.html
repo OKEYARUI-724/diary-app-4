@@ -16781,6 +16781,15 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
 #trafficPage .odpt-route-list li:first-child,#trafficPage .odpt-route-list li:last-child{font-weight:800;color:#ffcc9f}
 #trafficPage .odpt-route-footnote{font-size:11px;color:#d5b9a4;line-height:1.6}
 
+#trafficPage .odpt-route-map{width:100%;height:340px;min-height:240px;position:relative;z-index:0;border-radius:12px;overflow:hidden;margin:12px 0;border:1px solid #91674b;background:#d6e4e7}
+#trafficPage .odpt-route-map .leaflet-container{font-family:inherit}
+#trafficPage .odpt-route-map .odpt-pin{background:#b9784c;color:white;border:2px solid white;box-shadow:0 1px 3px #3338;display:grid;place-items:center;border-radius:50%;font-size:11px;font-weight:900;width:30px;height:30px}
+#trafficPage .odpt-route-map .odpt-pin.is-start{background:#2e895a}
+#trafficPage .odpt-route-map .odpt-pin.is-end{background:#b44949}
+#trafficPage .odpt-route-map .leaflet-popup-content{color:#251b16;line-height:1.5}
+#trafficPage .odpt-route-unlocated{color:#d8b9a6;font-size:11px;margin-top:6px}
+@media(max-width:560px){#trafficPage .odpt-route-map{height:270px}}
+
 </style>
 <script id="withlog-odpt-bus-script">
 (() => {
@@ -16791,6 +16800,63 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
   const results = $('trafficOdptBusResults');
   let sequence = 0;
   let countdownTimer = null;
+  let routeMap = null;
+  let routeRequestVersion = 0;
+  function clearRouteMap(){
+    routeRequestVersion++;
+    if(routeMap){routeMap.remove();routeMap=null;}
+  }
+  function drawRouteMap(panel, stops, requestId, version){
+    const located=stops.map((stop,i)=>({...stop,order:i+1})).filter(stop=>
+      typeof stop.lat==='number' && typeof stop.lon==='number' &&
+      Number.isFinite(stop.lat) && Number.isFinite(stop.lon) &&
+      Math.abs(stop.lat)<=90 && Math.abs(stop.lon)<=180);
+    const missing=stops.length-located.length;
+    if(!located.length){
+      panel.append(make('p','odpt-route-footnote','この系統の停留所位置はODPTから取得できませんでした。停車順序は下の一覧で確認できます。'));
+      return;
+    }
+    if(typeof L==='undefined'){
+      panel.append(make('p','odpt-route-footnote','地図ライブラリを読み込めませんでした。停車順序は一覧で確認できます。'));
+      return;
+    }
+    const mapEl=make('div','odpt-route-map');
+    mapEl.setAttribute('aria-label','ODPTの停車順序地図（実走行経路ではありません）');
+    panel.append(mapEl);
+    const tip=make('p','odpt-route-footnote',`地図上に${located.length}か所の位置を表示（位置未取得：${missing}か所）。ピンの番号は停車順序です。道路の走行経路は表示していません。`);
+    panel.append(tip);
+    // Leaflet must be initialized only once the inserted map element has layout.
+    requestAnimationFrame(()=>{
+      if(sequence!==requestId || routeRequestVersion!==version || !document.contains(mapEl))return;
+      try{
+        const map=L.map(mapEl,{scrollWheelZoom:false});
+        routeMap=map;
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+          maxZoom:19,attribution:'&copy; OpenStreetMap contributors'
+        }).addTo(map);
+        const bounds=[];
+        for(const stop of located){
+          const isStart=stop.order===1, isEnd=stop.order===stops.length;
+          const extra=isStart?' is-start':isEnd?' is-end':'';
+          const icon=L.divIcon({className:'',html:`<div class="odpt-pin${extra}">${stop.order}</div>`,iconSize:[30,30],iconAnchor:[15,15]});
+          const marker=L.marker([stop.lat,stop.lon],{icon}).addTo(map);
+          const title=stop.name||'名称未取得';
+          const pop=document.createElement('div');
+          const bold=document.createElement('strong');bold.textContent=`${stop.order}. ${title}`;
+          pop.append(bold);
+          if(isStart||isEnd){const sub=document.createElement('div');sub.textContent=isStart?'起点':'終点';pop.append(sub);}
+          marker.bindPopup(pop);
+          bounds.push([stop.lat,stop.lon]);
+        }
+        if(bounds.length===1)map.setView(bounds[0],15);
+        else map.fitBounds(bounds,{padding:[28,28],maxZoom:15});
+        setTimeout(()=>{if(routeMap===map)map.invalidateSize();},100);
+      }catch(e){
+        if(routeMap){routeMap.remove();routeMap=null;}
+        if(document.contains(mapEl)) mapEl.replaceWith(make('p','odpt-route-footnote','地図の表示に失敗しました。停車順序は一覧で確認できます。'));
+      }
+    });
+  }
   const make = (tag, cls, content) => {
     const node = document.createElement(tag);
     if (cls) node.className = cls;
@@ -16819,12 +16885,14 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     return m;
   };
   async function loadPattern(patternId, panel, requestId) {
+    clearRouteMap();
+    const version=routeRequestVersion;
     panel.replaceChildren(make('p','odpt-route-footnote','停車するバス停を取得しています…'));
     try {
       const resp=await fetch('/api/traffic/bus/odpt/route-pattern?pattern_id='+encodeURIComponent(patternId),{cache:'no-store'});
       if(!resp.ok) throw Error('HTTP '+resp.status);
       const data=await resp.json();
-      if(sequence!==requestId || !document.contains(panel))return;
+      if(sequence!==requestId || version!==routeRequestVersion || !document.contains(panel))return;
       panel.replaceChildren();
       if(data.state!=='ready'){
         panel.append(make('p','odpt-route-footnote',data.state==='not_found'?'この系統の停車順序は公開されていません。':stateText(data.state)));
@@ -16841,17 +16909,19 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
           li.dataset.index=String(item.index);
           list.append(li);
         }
+        drawRouteMap(panel,stops,requestId,version);
         panel.append(list);
       }else panel.append(make('p','odpt-route-footnote','この系統の停留所情報はありません。'));
       panel.append(make('p','odpt-route-footnote',data.note || 'ODPTの登録情報です。'));
-    }catch(_){if(sequence===requestId && document.contains(panel))panel.replaceChildren(make('p','odpt-route-footnote','停車順序を取得できませんでした。もう一度選択してください。'));}
+    }catch(_){if(sequence===requestId && version===routeRequestVersion && document.contains(panel))panel.replaceChildren(make('p','odpt-route-footnote','停車順序を取得できませんでした。もう一度選択してください。'));}
   }
   const renderSchedule = (stop, entries) => {
     stopTicker();
+    clearRouteMap();
     results.replaceChildren();
     const back = make('button','odpt-bus-back','別の停留所を検索');
     back.type='button';
-    back.addEventListener('click',()=>{sequence++;stopTicker();results.replaceChildren();status.textContent='停留所名を入力して検索してください。';$('trafficOdptBusQuery').focus();});
+    back.addEventListener('click',()=>{sequence++;stopTicker();clearRouteMap();results.replaceChildren();status.textContent='停留所名を入力して検索してください。';$('trafficOdptBusQuery').focus();});
     results.append(back,make('div','odpt-bus-selected',stop.name + ' ／ ' + (stop.operator || '事業者未登録')));
     if (!entries.length) {results.append(make('p','odpt-bus-disclaimer','この停留所の時刻表はODPTから取得できませんでした。'));return;}
     const groups=calendars(entries);
@@ -16881,7 +16951,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       next.textContent=`時刻上の次便候補 ${upcoming.time} ／ あと${remaining}分 ／ ${upcoming.destination || '行先未登録'}（運行日・運休は未確認）`;
     }
     function draw(){
-      stopTicker();schedule.replaceChildren();
+      stopTicker();clearRouteMap();schedule.replaceChildren();
       const selected=groups.get(select.value);
       if(!selected) return;
       note.textContent=selected.kind==='specific' ?
@@ -16921,7 +16991,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     draw();
   };
   form.addEventListener('submit', async event => {
-    event.preventDefault();stopTicker();
+    event.preventDefault();stopTicker();clearRouteMap();
     const term = $('trafficOdptBusQuery').value.trim();
     if (term.length < 2) return;
     const token=++sequence;
@@ -16938,7 +17008,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
         const btn=make('button','odpt-bus-stop',`${stop.name} ／ ${stop.operator || '事業者未登録'} ${stop.pole_number || ''}`);
         btn.type='button';
         btn.addEventListener('click',async()=>{
-          const current=++sequence;stopTicker();results.replaceChildren();
+          const current=++sequence;stopTicker();clearRouteMap();results.replaceChildren();
           status.textContent='ODPTの時刻表を取得しています…';
           try{
             const response=await fetch('/api/traffic/bus/odpt/timetable?pole_id='+encodeURIComponent(stop.id),{cache:'no-store'});
