@@ -3529,6 +3529,42 @@ def _odpt_bus_fetch(kind, filters):
         return state, result
 
 
+def _odpt_bus_operator_name(value):
+    """Translate recognized ODPT operator identifiers without guessing others."""
+    names = {
+        'odpt.Operator:Toei': '東京都交通局（都営バス）',
+        'odpt.Operator:TokyuBus': '東急バス',
+        'odpt.Operator:KeioBus': '京王バス',
+        'odpt.Operator:SeibuBus': '西武バス',
+        'odpt.Operator:KokusaiKogyoBus': '国際興業バス',
+    }
+    if isinstance(value, list):
+        return '・'.join(dict.fromkeys(_odpt_bus_operator_name(v) for v in value if v))
+    if isinstance(value, dict):
+        return str(value.get('ja') or value.get('en') or '')[:160]
+    raw = str(value or '')
+    return names.get(raw, raw.replace('odpt.Operator:', '') if raw.startswith('odpt.Operator:') else raw)[:160]
+
+
+def _odpt_bus_calendar_label(value):
+    """Only assign common day names where the ODPT identifier is unambiguous."""
+    standard = {
+        'Weekday': '平日（祝日などを除く）',
+        'Saturday': '土曜日',
+        'Sunday': '日曜日',
+        'Holiday': '休日',
+        'SaturdayHoliday': '土休日',
+        'SundayHoliday': '日曜・休日',
+    }
+    raw = str(value or '')
+    tail = raw.removeprefix('odpt.Calendar:')
+    if tail in standard:
+        return standard[tail], 'standard'
+    if tail.startswith('Specific.'):
+        return '事業者独自の運行日区分（要確認）', 'specific'
+    return '運行日区分未確認', 'unknown'
+
+
 def _odpt_bus_text(v):
     if isinstance(v, dict):
         return str(v.get('ja') or v.get('en') or '')[:160]
@@ -3553,7 +3589,7 @@ def get_odpt_bus_stops(q: str = Query(..., min_length=2, max_length=80)):
             continue
         stops.append({
             'id': stop_id, 'name': title,
-            'operator': _odpt_bus_text(record.get('odpt:operator')),
+            'operator': _odpt_bus_operator_name(record.get('odpt:operator')),
             'pole_number': _odpt_bus_text(record.get('odpt:busstopPoleNumber')),
             'lat': record.get('geo:lat') if isinstance(record.get('geo:lat'), (int, float)) else None,
             'lon': record.get('geo:long') if isinstance(record.get('geo:long'), (int, float)) else None,
@@ -3573,7 +3609,8 @@ def get_odpt_bus_timetable(pole_id: str = Query(..., max_length=220)):
             continue
         calendar = _odpt_bus_text(rec.get('odpt:calendar'))
         title = _odpt_bus_text(rec.get('dc:title'))
-        operator = _odpt_bus_text(rec.get('odpt:operator'))
+        operator = _odpt_bus_operator_name(rec.get('odpt:operator'))
+        calendar_label, calendar_kind = _odpt_bus_calendar_label(calendar)
         for row in (rec.get('odpt:busstopPoleTimetableObject') or [])[:350]:
             if not isinstance(row, dict):
                 continue
@@ -3585,6 +3622,8 @@ def get_odpt_bus_timetable(pole_id: str = Query(..., max_length=220)):
                 'destination': _odpt_bus_text(row.get('odpt:destinationSign')),
                 'route': _odpt_bus_text(row.get('odpt:busroutePattern')) or title,
                 'calendar': calendar,
+                'calendar_label': calendar_label,
+                'calendar_kind': calendar_kind,
                 'operator': operator,
             })
             if len(entries) >= 600:
