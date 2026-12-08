@@ -7289,35 +7289,7 @@ html body #appView #withlogFeedTabBar #tabMemoryMap:focus-visible {
             <button type="button" data-bus-quick="route" aria-pressed="false">路線を探す</button>
             <button type="button" data-bus-quick="map" aria-pressed="false">地図から探す</button>
           </div>
-          <form id="busQuickForm" class="bus-quick-search" role="search">
-            <label for="busQuickInput" id="busQuickLabel">停留所名</label>
-            <input id="busQuickInput" type="search" maxlength="80" autocomplete="off" placeholder="例：東京駅八重洲口、札幌駅、中沼中央" aria-describedby="busQuickHelp">
-            <button type="submit" id="busQuickSubmit">検索する</button>
-          </form>
-          <p id="busQuickHelp" class="bus-quick-help" role="status" aria-live="polite">時刻表はODPT対応停留所を検索します。見つからない場合は地図からGTFS停留所も探せます。</p>
-          <div class="bus-quick-actions"><button id="busQuickGtfs" type="button">GTFSの時刻表を地図から探す</button><button id="busQuickAdvanced" type="button" aria-expanded="false" aria-controls="busQuickAdvancedPanel">エリア・検索範囲の設定 ▾</button></div>
-        </section>
-        <section class="traffic-gtfs-health" aria-label="公開GTFS接続確認">
-          <button id="trafficGtfsSourcesToggle" type="button" aria-expanded="false" aria-controls="trafficGtfsSourcesPanel">公開GTFSの接続状況を確認 ▾</button>
-          <div id="trafficGtfsSourcesPanel" class="hidden" aria-live="polite"></div>
-        </section>
-        <section class="traffic-odpt-bus" aria-label="ODPTバス停・時刻表検索">
-          <div class="traffic-odpt-bus-head"><strong>ODPT バス時刻表</strong><span>対応事業者の登録停留所を検索</span></div>
-          <form id="trafficOdptBusForm" class="traffic-odpt-bus-form">
-            <input id="trafficOdptBusQuery" type="search" minlength="2" maxlength="80" placeholder="停留所名（例：東京駅）" aria-label="ODPTで検索するバス停名" required>
-            <button type="submit">ODPTで検索</button>
-          </form>
-          <div id="trafficOdptBusStatus" role="status" aria-live="polite">停留所名を入力してください。OSMやGTFSの検索には影響しません。</div>
-          <div id="trafficOdptBusResults" class="traffic-odpt-bus-results"></div>
-        </section>
-        <section class="traffic-gtfs-route-panel" id="trafficGtfsRoutePanel" aria-label="全国公開GTFSの系統停車順序">
-          <h3>全国GTFS / 路線・停車順序</h3>
-          <p>地図を移動・拡大縮小して検索できます。公開GTFSに登録されている路線に限ります。</p>
-          <button type="button" id="trafficGtfsRouteSearch">地図の範囲で停車順序を検索</button>
-          <p id="trafficGtfsRouteStatus" role="status" aria-live="polite">対象エリアを選び、検索してください。</p>
-          <div id="trafficGtfsRouteResults"></div>
-        </section>
-        <div class="traffic-bus-tools">
+          <div class="bus-area-always" role="group" aria-label="検索エリアを選択">
           <label class="traffic-bus-area-label" for="trafficBusArea">エリアを選択</label>
           <select id="trafficBusArea" aria-label="地図のエリアを選択">
             <optgroup label="北海道">
@@ -7454,6 +7426,36 @@ html body #appView #withlogFeedTabBar #tabMemoryMap:focus-visible {
             <option value="custom" disabled>地図上で選択したエリア</option>
           </select>
           <button type="button" id="trafficBusLocate">現在地へ</button>
+          </div>
+          <form id="busQuickForm" class="bus-quick-search" role="search">
+            <label for="busQuickInput" id="busQuickLabel">停留所名</label>
+            <input id="busQuickInput" type="search" maxlength="80" autocomplete="off" placeholder="例：東京駅八重洲口、札幌駅、中沼中央" aria-describedby="busQuickHelp">
+            <button type="submit" id="busQuickSubmit">検索する</button>
+          </form>
+          <p id="busQuickHelp" class="bus-quick-help" role="status" aria-live="polite">時刻表はODPT対応停留所を検索します。見つからない場合は地図からGTFS停留所も探せます。</p>
+          <div class="bus-quick-actions"><button id="busQuickGtfs" type="button">GTFSの時刻表を地図から探す</button><button id="busQuickAdvanced" type="button" aria-expanded="false" aria-controls="busQuickAdvancedPanel">エリア・検索範囲の設定 ▾</button></div>
+        </section>
+        <section class="traffic-gtfs-health" aria-label="公開GTFS接続確認">
+          <button id="trafficGtfsSourcesToggle" type="button" aria-expanded="false" aria-controls="trafficGtfsSourcesPanel">公開GTFSの接続状況を確認 ▾</button>
+          <div id="trafficGtfsSourcesPanel" class="hidden" aria-live="polite"></div>
+        </section>
+        <section class="traffic-odpt-bus" aria-label="ODPTバス停・時刻表検索">
+          <div class="traffic-odpt-bus-head"><strong>ODPT バス時刻表</strong><span>対応事業者の登録停留所を検索</span></div>
+          <form id="trafficOdptBusForm" class="traffic-odpt-bus-form">
+            <input id="trafficOdptBusQuery" type="search" minlength="2" maxlength="80" placeholder="停留所名（例：東京駅）" aria-label="ODPTで検索するバス停名" required>
+            <button type="submit">ODPTで検索</button>
+          </form>
+          <div id="trafficOdptBusStatus" role="status" aria-live="polite">停留所名を入力してください。OSMやGTFSの検索には影響しません。</div>
+          <div id="trafficOdptBusResults" class="traffic-odpt-bus-results"></div>
+        </section>
+        <section class="traffic-gtfs-route-panel" id="trafficGtfsRoutePanel" aria-label="全国公開GTFSの系統停車順序">
+          <h3>全国GTFS / 路線・停車順序</h3>
+          <p>地図を移動・拡大縮小して検索できます。公開GTFSに登録されている路線に限ります。</p>
+          <button type="button" id="trafficGtfsRouteSearch">地図の範囲で停車順序を検索</button>
+          <p id="trafficGtfsRouteStatus" role="status" aria-live="polite">対象エリアを選び、検索してください。</p>
+          <div id="trafficGtfsRouteResults"></div>
+        </section>
+        <div class="traffic-bus-tools">
           <label class="traffic-bus-area-label" for="trafficBusRadius">検索する範囲</label>
           <select id="trafficBusRadius" aria-label="バス停・路線を検索する範囲">
             <option value="auto" selected>地図の表示範囲に合わせる</option>
@@ -17308,6 +17310,14 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
 #trafficPage #trafficBusPanel[data-simple-mode="timetable"] .traffic-bus-layout{margin-top:16px}
 #trafficPage .traffic-bus-result-heading strong{letter-spacing:0}
 @media(max-width:700px){#trafficPage .bus-quick-finder{padding:15px;border-radius:17px}#trafficPage .bus-quick-title h3{font-size:20px}#trafficPage .bus-quick-search{grid-template-columns:1fr auto}#trafficPage .bus-quick-search label{grid-column:1/-1}#trafficPage #busQuickSubmit{padding:12px}#trafficPage .bus-quick-tabs button{font-size:11px;padding:10px 3px}}
+</style>
+<style id="withlog-bus-area-always-2026">
+/* Area selection stays visible independently of advanced search settings. */
+#trafficPage .bus-area-always{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:0 0 16px;padding:12px 14px;background:#382821;border:1px solid #76513e;border-radius:14px}
+#trafficPage .bus-area-always .traffic-bus-area-label{color:#f0cfb5;font-size:12px;white-space:nowrap}
+#trafficPage .bus-area-always #trafficBusArea{flex:1 1 220px;min-width:170px;max-width:420px;background:#493329!important;border-color:#856048!important;color:#fff!important}
+#trafficPage .bus-area-always #trafficBusLocate{background:#594033!important;border:1px solid #856048!important;color:#fff!important;white-space:nowrap;min-height:42px}
+@media(max-width:600px){#trafficPage .bus-area-always{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:12px}#trafficPage .bus-area-always .traffic-bus-area-label{grid-column:1/-1}#trafficPage .bus-area-always #trafficBusArea{width:100%;min-width:0;max-width:none}#trafficPage .bus-area-always #trafficBusLocate{padding:10px!important}}
 </style>
 <script id="withlog-bus-simple-controller-2026">
 (() => {
