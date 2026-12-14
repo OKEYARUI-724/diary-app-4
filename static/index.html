@@ -16766,6 +16766,10 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
         'バス停または路線を選ぶと、ここに詳細を表示します。'));
       drawBusMap();
       renderBusList();
+      document.dispatchEvent(new CustomEvent('withlog:bus-area-search-finished', {
+        detail: {state: busState, stopCount: busStops.length, routeCount: busRoutes.length,
+          areaName: $('trafficBusArea').selectedOptions[0]?.textContent?.trim() || '選択エリア'}
+      }));
       if (busState === 'ready') {
         if (!busStops.length && !busRoutes.length) {
           busMsg('取得は成功しましたが、この検索範囲に登録済みのバス停・路線は見つかりませんでした。別のエリアをお試しください。');
@@ -16783,6 +16787,10 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       busMsg(busLoaded ? '前回取得した地図を表示しています。通信を確認してください。' :
         'ネットワークエラーでバス停を取得できませんでした。再検索してください。');
       renderBusList();
+      document.dispatchEvent(new CustomEvent('withlog:bus-area-search-finished', {
+        detail: {state: 'error', stopCount: 0, routeCount: 0,
+          areaName: $('trafficBusArea').selectedOptions[0]?.textContent?.trim() || '選択エリア'}
+      }));
       if (mode === 'bus') $('trafficUpdated').textContent = 'バスデータ取得待ち';
     } finally {
       if (seq === busRequestId) {
@@ -16917,7 +16925,11 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     if (event.target.value === 'custom') return;
     const point = event.target.value.split(',').map(Number);
     if (point.length !== 2 || !point.every(Number.is)) return;
-    autoSearchSelectedBusArea(point, 13, '選択したエリアのバス停を自動検索しています…');
+    const areaName = event.target.selectedOptions[0]?.textContent?.trim() || '選択エリア';
+    // The quick finder listens to this event and immediately shows the map tab.
+    // Searching is not dependent on pressing the separate text-search button.
+    document.dispatchEvent(new CustomEvent('withlog:bus-area-search-started', {detail:{areaName}}));
+    autoSearchSelectedBusArea(point, 13, `${areaName}のバス停を自動検索しています…`);
   });
   $('trafficBusLocate').addEventListener('click', () => {
     if (!navigator.geolocation) {busMsg('この端末では現在地を取得できません。');return;}
@@ -17412,6 +17424,23 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
   }
   function chooseCategory(category){const button=root.querySelector(`[data-bus-kind="${category}"]`);button?.click();}
   root.querySelectorAll('[data-bus-quick]').forEach(b=>b.addEventListener('click',()=>setMode(b.dataset.busQuick)));
+  // Selecting an area is itself a search. Surface the existing automatic
+  // OSM lookup prominently instead of leaving the quick finder in timetable
+  // mode, which otherwise looks as if the user must enter a stop name.
+  document.addEventListener('withlog:bus-area-search-started', event => {
+    const area=event.detail?.areaName || '選択エリア';
+    input.value='';
+    setMode('map');
+    $('busQuickHelp').textContent=`${area}のバス停を自動で検索中です。検索ボタンを押す必要はありません。`;
+    scrollTo(root.querySelector('.traffic-bus-layout'));
+  });
+  document.addEventListener('withlog:bus-area-search-finished', event => {
+    if(mode!=='map')return;
+    const {state,stopCount,areaName}=event.detail || {};
+    $('busQuickHelp').textContent=state==='ready' || state==='stale'
+      ? `${areaName || '選択エリア'}：バス停${Number(stopCount)||0}件を取得しました。地図のピンを押すと詳細や時刻表を確認できます。`
+      : `${areaName || '選択エリア'}のバス停を取得できませんでした。地図下の状態表示を確認して再検索してください。`;
+  });
   $('busQuickAdvanced').addEventListener('click',()=>{
     const opened=root.classList.toggle('bus-advanced-open');
     $('busQuickAdvanced').setAttribute('aria-expanded',String(opened));
