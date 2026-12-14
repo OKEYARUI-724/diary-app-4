@@ -17424,6 +17424,23 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
   }
   function chooseCategory(category){const button=root.querySelector(`[data-bus-kind="${category}"]`);button?.click();}
   root.querySelectorAll('[data-bus-quick]').forEach(b=>b.addEventListener('click',()=>setMode(b.dataset.busQuick)));
+  // Switch the visible quick-search tab directly on area changes. Do not rely
+  // exclusively on the separate map controller's custom event, which may not
+  // fire if the map is still initializing or its search is interrupted.
+  const areaSelect=$('trafficBusArea');
+  if(areaSelect){
+    areaSelect.addEventListener('change', () => {
+      if(areaSelect.value==='custom')return;
+      const parts=areaSelect.value.split(',').map(Number);
+      if(parts.length!==2 || !parts.every(Number.isFinite))return;
+      input.value='';
+      setMode('map');
+      const area=areaSelect.selectedOptions[0]?.textContent?.trim() || '選択エリア';
+      $('busQuickHelp').textContent=`${area}のバス停を検索しています。地図に結果が表示されます。`;
+      // Allow Leaflet's search handler to begin before scrolling into view.
+      requestAnimationFrame(() => root.querySelector('.traffic-bus-layout')?.scrollIntoView({behavior:'smooth',block:'start'}));
+    }, {capture:true});
+  }
   // Selecting an area is itself a search. Surface the existing automatic
   // OSM lookup prominently instead of leaving the quick finder in timetable
   // mode, which otherwise looks as if the user must enter a stop name.
