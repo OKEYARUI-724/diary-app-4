@@ -7469,6 +7469,7 @@ html body #appView #withlogFeedTabBar #tabMemoryMap:focus-visible {
         <div class="traffic-bus-layout">
           <div class="traffic-bus-map-wrap">
             <div class="traffic-bus-map-top"><strong>BUS STOP MAP</strong><span id="trafficBusRadiusLabel">地図の表示範囲に合わせて検索</span></div>
+            <label class="traffic-bus-auto-toggle" for="trafficBusAutoSearch"><input type="checkbox" id="trafficBusAutoSearch" checked><span>地図を動かしたらバス停を自動更新</span></label>
             <div id="trafficBusMap" role="application" aria-label="バス停と選択したバス路線の登録形状が表示される地図"></div>
             <div id="trafficBusMapStatus" class="traffic-bus-map-status" role="status" aria-live="polite" hidden></div>
             <div id="trafficBusRouteLegend" class="traffic-bus-route-key" hidden>オレンジ線：選択した路線のOSM登録形状</div>
@@ -15709,6 +15710,11 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
 #trafficPage #trafficOdptCheck:disabled{opacity:.6;cursor:wait}
 #trafficPage #trafficOdptCheckResult{font-size:12px;line-height:1.7;overflow-wrap:anywhere}
 </style>
+<style id="withlog-bus-map-auto-refresh-style">
+#trafficPage .traffic-bus-auto-toggle{display:flex;align-items:center;gap:9px;padding:9px 13px;background:#30231f;border-bottom:1px solid rgba(255,255,255,.13);color:#f4e9df;font-size:11px;font-weight:750;cursor:pointer}
+#trafficPage .traffic-bus-auto-toggle input{accent-color:#dc915a;width:16px;height:16px;flex:none;margin:0;cursor:pointer}
+#trafficPage .traffic-bus-auto-toggle span{line-height:1.45}
+</style>
 <script id="withlog-traffic-script">
 (() => {
   'use strict';
@@ -15828,6 +15834,29 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
   let busStops = [], busRoutes = [], busState = 'idle', busUpdated = null;
   let busLoading = false, busLoaded = false, busPartial = false, busKind = 'stop', busSearchedCenter = null, busSearchedRadius = 2200;
   let busSelectedId = null, busRequestId = 0, busController = null;
+  let busMoveAutoTimer = null, busZoomUserIntentAt = 0;
+  function cancelBusMoveAutoSearch() {
+    if (busMoveAutoTimer !== null) clearTimeout(busMoveAutoTimer);
+    busMoveAutoTimer = null;
+  }
+  function scheduleBusMoveAutoSearch() {
+    cancelBusMoveAutoSearch();
+    if (!$('trafficBusAutoSearch')?.checked || !isOpen() || mode !== 'bus' || !busMap) return;
+    const center = busMap.getCenter();
+    const radius = busSelectedRadius();
+    if (center.lat < 24 || center.lat > 46 || center.lng < 122 || center.lng > 154) return;
+    if (busSearchedCenter && busLoaded &&
+        busMap.distance(center, busSearchedCenter) < 250 &&
+        Math.abs(radius - busSearchedRadius) < Math.max(300, busSearchedRadius * .15)) return;
+    busMsg('移動先のバス停を自動検索します…');
+    busMoveAutoTimer = setTimeout(() => {
+      busMoveAutoTimer = null;
+      if (!isOpen() || mode !== 'bus' || !$('trafficBusAutoSearch')?.checked || !busMap) return;
+      // Abort the old in-flight response before requesting the new viewport.
+      resetBusAreaResults('移動先のバス停を取得しています…');
+      void loadBus();
+    }, 900);
+  }
   let busRoutesLoading = false, busRoutesState = 'idle', busRoutesRequestId = 0, busRoutesController = null;
   let busAirportRoutes = [], busAirportLoaded = false;
   let busIntercityRoutes = [], busIntercityLoaded = false;
@@ -15874,8 +15903,20 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     busMarkers = L.featureGroup().addTo(busMap);
     busMap.on('moveend', () => {
       updateBusRadiusLabel();
-      if (busLoaded && busSearchedCenter && busMap.distance(busMap.getCenter(), busSearchedCenter) > busSearchedRadius * 0.8)
-        busMsg('地図が検索範囲の外に移動しました。このエリアを検索して情報を更新してください。');
+      if (!$('trafficBusAutoSearch')?.checked && busLoaded && busSearchedCenter &&
+          busMap.distance(busMap.getCenter(), busSearchedCenter) > busSearchedRadius * 0.8)
+        busMsg('地図が検索範囲の外に移動しました。「この地図の範囲を検索」で更新できます。');
+    });
+    // Trigger only on real user movement, not programmatic setView/flyTo/fitBounds.
+    busMap.on('dragend', scheduleBusMoveAutoSearch);
+    busMap.getContainer().addEventListener('pointerdown', event => {
+      if (event.target.closest('.leaflet-control-zoom')) busZoomUserIntentAt = Date.now();
+    }, true);
+    busMap.on('zoomend', () => {
+      if (Date.now() - busZoomUserIntentAt < 1600) {
+        busZoomUserIntentAt = 0;
+        scheduleBusMoveAutoSearch();
+      }
     });
     updateBusRadiusLabel();
     return true;
@@ -15930,6 +15971,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
   // can still resolve after an area change; sequence IDs keep them from restoring
   // old stops or route geometry on the new map.
   function resetBusAreaResults(message) {
+    cancelBusMoveAutoSearch();
     cancelBusTimetable();
     busRequestId++;
     busController?.abort();
@@ -16776,6 +16818,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
   }
   function close() {
     if (!isOpen()) return;
+    cancelBusMoveAutoSearch();
     app.classList.remove('withlog-traffic-active');
     page.classList.add('hidden');
     page.setAttribute('aria-hidden', 'true');
@@ -16836,7 +16879,19 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       b.setAttribute('aria-pressed', String(b.dataset.busKind === busKind)));
     renderBusList();
   });
-  $('trafficBusLoad').addEventListener('click', () => void loadBus());
+  $('trafficBusLoad').addEventListener('click', () => {
+    cancelBusMoveAutoSearch();
+    if (busLoading) resetBusAreaResults('検索範囲を更新しています…');
+    void loadBus();
+  });
+  $('trafficBusAutoSearch').addEventListener('change', event => {
+    if (!event.target.checked) {
+      cancelBusMoveAutoSearch();
+      busMsg('自動更新をOFFにしました。地図を移動したあとは手動検索できます。');
+    } else {
+      busMsg('自動更新をONにしました。地図をドラッグするか、＋／－で拡大縮小すると周辺のバス停を検索します。');
+    }
+  });
   $('trafficBusRadius').addEventListener('change', () => {
     updateBusRadiusLabel();
     resetBusAreaResults('検索範囲を変更しました。「この地図の範囲を検索」を押してください。');
