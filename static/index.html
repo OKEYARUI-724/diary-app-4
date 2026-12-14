@@ -7427,6 +7427,7 @@ html body #appView #withlogFeedTabBar #tabMemoryMap:focus-visible {
           </select>
           <button type="button" id="trafficBusLocate">現在地へ</button>
           </div>
+          <p id="trafficBusAreaStatus" class="bus-area-sync-status" role="status" aria-live="polite">エリアを変更すると地図とバス停を自動更新します。</p>
           <form id="busQuickForm" class="bus-quick-search" role="search">
             <label for="busQuickInput" id="busQuickLabel">停留所名</label>
             <input id="busQuickInput" type="search" maxlength="80" autocomplete="off" placeholder="例：東京駅八重洲口、札幌駅、中沼中央" aria-describedby="busQuickHelp">
@@ -16774,6 +16775,8 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
         'バス停または路線を選ぶと、ここに詳細を表示します。'));
       drawBusMap();
       renderBusList();
+      const areaStatus = $('trafficBusAreaStatus');
+      if (areaStatus) areaStatus.textContent = `${$('trafficBusArea').selectedOptions[0]?.textContent?.trim() || '選択範囲'}：バス停${busStops.length}件を表示しました。`;
       document.dispatchEvent(new CustomEvent('withlog:bus-area-search-finished', {
         detail: {state: busState, stopCount: busStops.length, routeCount: busRoutes.length,
           areaName: $('trafficBusArea').selectedOptions[0]?.textContent?.trim() || '選択エリア'}
@@ -16933,33 +16936,42 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     busMap.setView(target, zoom, {animate:false});
     busMap.invalidateSize({pan:false});
     updateBusRadiusLabel();
-    // Always query the selected area's coordinates, even if the previous map
-    // viewport was not yet resized or a prior request is still resolving.
-    setTimeout(() => {
-      if (generation !== busAreaAutoSearchGeneration || mode !== 'bus' || !isOpen()) return;
-      busMap.stop();
-      busMap.setView(target, zoom, {animate:false});
+    // Query immediately with the selected coordinates. Waiting for a timer or
+    // moveend could leave the old city's map and its markers visible.
+    if (generation !== busAreaAutoSearchGeneration) return;
+    const state = $('trafficBusAreaStatus');
+    if (state) state.textContent = `地図を移動しました：${busMap.getCenter().lat.toFixed(3)}, ${busMap.getCenter().lng.toFixed(3)} ／ バス停を取得中…`;
+    void loadBus(target);
+    requestAnimationFrame(() => {
+      if (generation !== busAreaAutoSearchGeneration || !busMap) return;
       busMap.invalidateSize({pan:false});
-      void loadBus(target);
-    }, 80);
+    });
   }
-  $('trafficBusArea').addEventListener('change', event => {
-    if (event.target.value === 'custom') return;
-    const point = event.target.value.split(',').map(Number);
-    if (point.length !== 2 || !point.every(Number.is)) return;
-    const areaName = event.target.selectedOptions[0]?.textContent?.trim() || '選択エリア';
-    // The quick finder listens to this event and immediately shows the map tab.
-    // Searching is not dependent on pressing the separate text-search button.
+  const areaPicker = $('trafficBusArea');
+  let areaPickerHandled = '';
+  function handleBusAreaPicker() {
+    if (!areaPicker || areaPicker.value === 'custom') return;
+    const coords = areaPicker.value.split(',').map(Number);
+    if (coords.length !== 2 || !coords.every(Number.isFinite)) return;
+    // input and change both fire in some browsers; process a chosen value once.
+    const key = areaPicker.value;
+    if (key === areaPickerHandled) return;
+    areaPickerHandled = key;
+    const areaName = areaPicker.selectedOptions[0]?.textContent?.trim() || '選択エリア';
+    const state = $('trafficBusAreaStatus');
+    if (state) state.textContent = `${areaName}へ移動し、周辺のバス停を検索しています…`;
     document.dispatchEvent(new CustomEvent('withlog:bus-area-search-started', {detail:{areaName}}));
-    // Show stops immediately instead of keeping a previous route category active.
     if (busKind !== 'stop') {
       clearBusSelectionOnTabChange();
       busKind = 'stop';
       page.querySelectorAll('[data-bus-kind]').forEach(b =>
         b.setAttribute('aria-pressed', String(b.dataset.busKind === 'stop')));
     }
-    autoSearchSelectedBusArea(point, 13, `${areaName}のバス停を自動検索しています…`);
-  });
+    autoSearchSelectedBusArea(coords, 13, `${areaName}のバス停を自動検索しています…`);
+  }
+  areaPicker.addEventListener('input', handleBusAreaPicker);
+  areaPicker.addEventListener('change', handleBusAreaPicker);
+  areaPicker.addEventListener('focus', () => {areaPickerHandled = '';});
   $('trafficBusLocate').addEventListener('click', () => {
     if (!navigator.geolocation) {busMsg('この端末では現在地を取得できません。');return;}
     busMsg('現在地の利用許可を確認しています…');
@@ -17429,6 +17441,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
 #trafficPage .bus-area-always #trafficBusArea{flex:1 1 220px;min-width:170px;max-width:420px;background:#493329!important;border-color:#856048!important;color:#fff!important}
 #trafficPage .bus-area-always #trafficBusLocate{background:#594033!important;border:1px solid #856048!important;color:#fff!important;white-space:nowrap;min-height:42px}
 @media(max-width:600px){#trafficPage .bus-area-always{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:12px}#trafficPage .bus-area-always .traffic-bus-area-label{grid-column:1/-1}#trafficPage .bus-area-always #trafficBusArea{width:100%;min-width:0;max-width:none}#trafficPage .bus-area-always #trafficBusLocate{padding:10px!important}}
+#trafficPage .bus-area-sync-status{margin:0 0 12px;padding:0 3px;font-size:11px;line-height:1.5;color:#e9c5ad}
 </style>
 <script id="withlog-bus-simple-controller-2026">
 (() => {
