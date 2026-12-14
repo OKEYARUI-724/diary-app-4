@@ -4860,6 +4860,7 @@ def gtfs_selected_stop_timetable(latitude: float = Query(..., ge=-90, le=90),
                            'stop':stop.get('stop_name')})
     departures.sort(key=lambda x: tuple(map(int,x['time'].split(':'))))
     next_departure = None
+    upcoming_departures = []
     now = datetime.now(tz)
     if requested == now.date():
         midnight = datetime.combine(requested, datetime.min.time(), tzinfo=tz)
@@ -4867,11 +4868,12 @@ def gtfs_selected_stop_timetable(latitude: float = Query(..., ge=-90, le=90),
             hh, mm = map(int, item['time'].split(':'))
             departure_at = midnight + timedelta(hours=hh, minutes=mm)
             if departure_at >= now:
-                next_departure = {**item, 'departure_at': departure_at.isoformat()}
-                break
+                upcoming_departures.append({**item, 'departure_at': departure_at.isoformat()})
+                if len(upcoming_departures) >= 3: break
+        next_departure = upcoming_departures[0] if upcoming_departures else None
     return {**meta, 'state': 'ready' if departures else 'no_service',
             'departures': departures[:180], 'total_departures': len(departures),
-            'next_departure': next_departure,
+            'next_departure': next_departure, 'upcoming_departures': upcoming_departures,
             'note': 'GTFSの予定時刻です。遅延・運休などのリアルタイム情報は反映しません。' if departures
                     else '停留所は見つかりましたが、指定日に運行する便は登録されていません。'}
 
@@ -4956,6 +4958,6 @@ def get_gtfs_bus_timetable(latitude: float = Query(...,ge=-90,le=90),
             if failures and not usable else '近隣の停留所に該当日のGTFS運行便がありません。公式時刻表をご確認ください。'))
     return {'state':'ready' if departures else 'error' if failures and not usable else 'empty',
             'date':requested.isoformat(),'departures':departures[:120],
-            'next_departure': next_departure, 'timezone': 'Asia/Tokyo',
+            'next_departure': next_departure, 'upcoming_departures': upcoming_departures, 'timezone': 'Asia/Tokyo',
             'matched_stops':matches,'feeds':usable,'failed_sources':failures,
             'feed_name':'・'.join(feed['name'] for feed in usable), 'note':note}
