@@ -16710,9 +16710,17 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     }
     if (busKind !== 'stop') host.append(busExternalSearch());
   }
-  async function loadBus() {
-    if (busLoading || mode !== 'bus' || !isOpen() || !ensureBusMap()) return;
-    const center = busMap.getCenter();
+  async function loadBus(explicitAreaCenter = null) {
+    if (mode !== 'bus' || !isOpen() || !ensureBusMap()) return;
+    // An area change must win over an older, still-running Overpass request.
+    // The coordinates passed by the selector, not an old map viewport, are authoritative.
+    if (busLoading) {
+      busRequestId++;
+      busController?.abort();
+      busLoading = false;
+    }
+    const center = Array.isArray(explicitAreaCenter)
+      ? L.latLng(explicitAreaCenter[0], explicitAreaCenter[1]) : busMap.getCenter();
     const requestedRadius = busSelectedRadius();
     if (center.lat < 24 || center.lat > 46 || center.lng < 122 || center.lng > 154) {
       busMsg('現在の検索対象は日本国内です。日本のエリアに移動してください。');
@@ -16818,7 +16826,13 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       $('trafficUpdated').textContent = busUpdated ? '地図データ取得 ' + fmtTime(busUpdated) : 'バス停の地図検索';
       if (!ensureBusMap()) return;
       setTimeout(() => {if (!isOpen() || mode !== 'bus') return;busMap.invalidateSize();}, 100);
-      if (!busLoaded) void loadBus();
+      if (!busLoaded) {
+        const selected = $('trafficBusArea')?.value || '';
+        const coords = selected.split(',').map(Number);
+        if (coords.length === 2 && coords.every(Number.isFinite)) {
+          autoSearchSelectedBusArea(coords, 13, '選択したエリアのバス停を取得しています…');
+        } else void loadBus();
+      }
     } else {
       $('trafficUpdated').textContent = '道路情報は準備中です';
       $('trafficComingSoon').textContent = '道路の渋滞・交通規制は、利用可能な道路交通データを接続後に表示します。';
@@ -16911,15 +16925,23 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
   function autoSearchSelectedBusArea(center, zoom, message) {
     if (!ensureBusMap()) return;
     const generation = ++busAreaAutoSearchGeneration;
+    const target = [Number(center[0]), Number(center[1])];
+    if (!target.every(Number.isFinite)) return;
     resetBusAreaResults(message);
-    busMap.setView(center, zoom);
+    // Cancel animated camera motions left by a previously selected route.
+    busMap.stop();
+    busMap.setView(target, zoom, {animate:false});
+    busMap.invalidateSize({pan:false});
     updateBusRadiusLabel();
-    // setView updates Leaflet synchronously; defer the network request so its
-    // center and viewport radius reflect the newly selected map position.
+    // Always query the selected area's coordinates, even if the previous map
+    // viewport was not yet resized or a prior request is still resolving.
     setTimeout(() => {
       if (generation !== busAreaAutoSearchGeneration || mode !== 'bus' || !isOpen()) return;
-      void loadBus();
-    }, 0);
+      busMap.stop();
+      busMap.setView(target, zoom, {animate:false});
+      busMap.invalidateSize({pan:false});
+      void loadBus(target);
+    }, 80);
   }
   $('trafficBusArea').addEventListener('change', event => {
     if (event.target.value === 'custom') return;
@@ -16929,6 +16951,13 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     // The quick finder listens to this event and immediately shows the map tab.
     // Searching is not dependent on pressing the separate text-search button.
     document.dispatchEvent(new CustomEvent('withlog:bus-area-search-started', {detail:{areaName}}));
+    // Show stops immediately instead of keeping a previous route category active.
+    if (busKind !== 'stop') {
+      clearBusSelectionOnTabChange();
+      busKind = 'stop';
+      page.querySelectorAll('[data-bus-kind]').forEach(b =>
+        b.setAttribute('aria-pressed', String(b.dataset.busKind === 'stop')));
+    }
     autoSearchSelectedBusArea(point, 13, `${areaName}のバス停を自動検索しています…`);
   });
   $('trafficBusLocate').addEventListener('click', () => {
