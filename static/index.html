@@ -7079,6 +7079,16 @@ html body #appView #withlogFeedTabBar #tabMemoryMap:focus-visible {
 #trafficPage .traffic-bus-timetable{scroll-margin-top:190px}
 @media(max-width:600px){#trafficPage .traffic-gtfs-candidate-map{height:235px}}
 </style>
+<style id="wl-bus-retry-style">
+#trafficPage .traffic-bus-status .traffic-bus-retry-action {
+  padding: 7px 15px; margin: 6px 0 2px 8px; border-radius: 11px;
+  border: 1px solid #b77646; background: #9c653f; color: #fff;
+  font-weight: 750; cursor: pointer;
+}
+#trafficPage .traffic-bus-status .traffic-bus-retry-action:focus-visible {
+  outline: 2px solid #ffe1ad; outline-offset: 3px;
+}
+</style>
 </head>
 <body class="selection:bg-slate-900 selection:text-white">
 
@@ -7326,11 +7336,11 @@ html body #appView #withlogFeedTabBar #tabMemoryMap:focus-visible {
           <span class="traffic-bus-caption">発車時刻は対応するバス停で確認できます。遅延・運休は反映されません。</span>
         </div>
         <section id="busQuickFinder" class="bus-quick-finder" aria-label="バスのかんたん検索">
-          <div class="bus-quick-title"><div><span class="bus-quick-eyebrow">FIND YOUR BUS</span><h3>バスを探す</h3><p>停留所名や路線名を入力して、時刻表・ルート・地図をすぐに確認できます。</p></div></div>
+          <div class="bus-quick-title"><div><span class="bus-quick-eyebrow">BUS / EASY SEARCH</span><h3>次のバスを探す</h3><p>エリアを選んでバス停名を検索。地図や一覧から選ぶと、次の発車予定が自動で表示されます。</p></div></div>
           <div class="bus-quick-tabs" role="group" aria-label="バスの検索方法">
-            <button type="button" data-bus-quick="timetable" aria-pressed="true">時刻表を探す</button>
+            <button type="button" data-bus-quick="timetable" aria-pressed="true">バス停・時刻表</button>
             <button type="button" data-bus-quick="route" aria-pressed="false">路線を探す</button>
-            <button type="button" data-bus-quick="map" aria-pressed="false">地図から探す</button>
+            <button type="button" data-bus-quick="map" aria-pressed="false">地図を見る</button>
           </div>
           <div class="bus-area-always" role="group" aria-label="検索エリアを選択">
           <label class="traffic-bus-area-label" for="trafficBusArea">エリアを選択</label>
@@ -7485,13 +7495,58 @@ html body #appView #withlogFeedTabBar #tabMemoryMap:focus-visible {
           </div>
           <p id="trafficBusAreaStatus" class="bus-area-sync-status" role="status" aria-live="polite">エリアを変更すると地図とバス停を自動更新します。</p>
           <form id="busQuickForm" class="bus-quick-search" role="search">
-            <label for="busQuickInput" id="busQuickLabel">停留所名</label>
+            <label for="busQuickInput" id="busQuickLabel">バス停名</label>
             <input id="busQuickInput" type="search" maxlength="80" autocomplete="off" placeholder="例：東京駅八重洲口、札幌駅、中沼中央" aria-describedby="busQuickHelp">
-            <button type="submit" id="busQuickSubmit">検索する</button>
+            <button type="submit" id="busQuickSubmit">探す</button>
           </form>
-          <p id="busQuickHelp" class="bus-quick-help" role="status" aria-live="polite">バス停名を入力するか、地図上で乗りたいバス停を選んでください。</p>
-          <div class="bus-quick-actions"><button id="busQuickGtfs" type="button">地図から時刻表を探す</button><button id="busQuickAdvanced" type="button" aria-expanded="false" aria-controls="busQuickAdvancedPanel">エリア・検索範囲の設定 ▾</button></div>
+          <p id="busQuickHelp" class="bus-quick-help" role="status" aria-live="polite">地図のオレンジ色の点やバス停一覧を選ぶだけでも確認できます。</p>
+          <div class="bus-quick-actions"><button id="busQuickGtfs" type="button">別の時刻表を探す ↗</button><button id="busQuickAdvanced" type="button" aria-expanded="false" aria-controls="busQuickAdvancedPanel">検索範囲の設定 ▾</button></div>
         </section>
+        <div id="busQuickAdvancedPanel" class="traffic-bus-tools">
+          <label class="traffic-bus-area-label" for="trafficBusRadius">検索する範囲</label>
+          <select id="trafficBusRadius" aria-label="バス停・路線を検索する範囲">
+            <option value="auto" selected>地図の表示範囲に合わせる</option>
+            <option value="2200">半径2.2km</option>
+            <option value="5000">半径5km</option>
+            <option value="8000">半径8km</option>
+          </select>
+          <button type="button" id="trafficBusLoad">この地図の範囲を検索</button>
+        </div>
+        <p id="trafficBusStatus" role="status" aria-live="polite" class="traffic-bus-status" hidden></p>
+        <div id="trafficBusQuickNext" class="traffic-bus-instant" aria-label="選択したバス停の次の発車予定" role="region" aria-live="polite" hidden></div>
+        <p class="bus-map-helper">地図のオレンジ色の点、または右側のバス停名を選ぶと、発車時刻を表示します。</p>
+        <div class="traffic-bus-layout">
+          <div class="traffic-bus-map-wrap">
+            <div class="traffic-bus-map-top"><strong>地図から選ぶ</strong><span id="trafficBusRadiusLabel">地図の表示範囲に合わせて検索</span></div>
+            <label class="traffic-bus-auto-toggle" for="trafficBusAutoSearch"><input type="checkbox" id="trafficBusAutoSearch" checked><span>地図を動かしたらバス停を自動更新</span></label>
+            <div id="trafficBusMap" role="application" aria-label="バス停と選択したバス路線の登録形状が表示される地図"></div>
+            <div id="trafficBusMapStatus" class="traffic-bus-map-status" role="status" aria-live="polite" hidden></div>
+            <div id="trafficBusRouteLegend" class="traffic-bus-route-key" hidden>オレンジ色の線：選択した路線（登録されている場合）</div>
+            <a id="trafficBusGoogleDirections" class="traffic-bus-google-directions" href="#" target="_blank" rel="noopener noreferrer" hidden>Googleマップで交通経路を確認 ↗</a>
+            <p class="traffic-bus-map-note">右側で路線を選ぶと、登録されている走行経路を地図に表示します。</p>
+          </div>
+          <div class="traffic-bus-results">
+            <div class="traffic-bus-result-heading"><strong>近くのバス停</strong><span id="trafficBusCount">未検索</span></div>
+            <input type="search" id="trafficBusSearch" placeholder="一覧の中を絞り込み" aria-label="バス停名・路線名・事業者を検索" autocomplete="off">
+            <div class="traffic-bus-kind-switch" role="group" aria-label="検索する対象">
+              <button type="button" data-bus-kind="stop" aria-pressed="true">バス停</button>
+              <button type="button" data-bus-kind="route" aria-pressed="false">一般・地方</button>
+              <button type="button" data-bus-kind="intercity" aria-pressed="false">高速・都市間</button>
+              <button type="button" data-bus-kind="airport" aria-pressed="false">空港連絡</button>
+            </div>
+            <div id="trafficBusRoutesFetch" class="traffic-bus-routes-fetch" hidden>
+              <button type="button" id="trafficBusRoutesLoad">路線を取得</button>
+              <p id="trafficBusRoutesStatus" role="status" aria-live="polite">この地域の路線も探せます。</p>
+            </div>
+            <div id="trafficBusList" class="traffic-bus-list" aria-live="polite"><p class="traffic-bus-list-note">検索すると、付近のバス停と登録済み路線が表示されます。</p></div>
+          </div>
+        </div>
+        <div id="trafficBusDetail" class="traffic-bus-detail" aria-live="polite">
+          <div class="traffic-bus-detail-empty">バス停を選択すると発車予定を表示します。</div>
+        </div>
+        <details id="busOtherSources" class="bus-extra-sources">
+          <summary>別の時刻表・詳しい路線検索を使う</summary>
+          <p class="bus-extra-intro">地図上で時刻表が見つからないときは、こちらもお試しください。</p>
         <section class="traffic-odpt-bus" aria-label="バス停名から時刻表を探す">
           <div class="traffic-odpt-bus-head"><strong>バス停名から時刻表を探す</strong><span>表示できる路線・地域には限りがあります</span></div>
           <form id="trafficOdptBusForm" class="traffic-odpt-bus-form">
@@ -7508,47 +7563,7 @@ html body #appView #withlogFeedTabBar #tabMemoryMap:focus-visible {
           <p id="trafficGtfsRouteStatus" role="status" aria-live="polite">対象エリアを選び、検索してください。</p>
           <div id="trafficGtfsRouteResults"></div>
         </section>
-        <div class="traffic-bus-tools">
-          <label class="traffic-bus-area-label" for="trafficBusRadius">検索する範囲</label>
-          <select id="trafficBusRadius" aria-label="バス停・路線を検索する範囲">
-            <option value="auto" selected>地図の表示範囲に合わせる</option>
-            <option value="2200">半径2.2km</option>
-            <option value="5000">半径5km</option>
-            <option value="8000">半径8km</option>
-          </select>
-          <button type="button" id="trafficBusLoad">この地図の範囲を検索</button>
-        </div>
-        <p id="trafficBusStatus" role="status" aria-live="polite" class="traffic-bus-status" hidden></p>
-        <div class="traffic-bus-layout">
-          <div class="traffic-bus-map-wrap">
-            <div class="traffic-bus-map-top"><strong>バス停マップ</strong><span id="trafficBusRadiusLabel">地図の表示範囲に合わせて検索</span></div>
-            <label class="traffic-bus-auto-toggle" for="trafficBusAutoSearch"><input type="checkbox" id="trafficBusAutoSearch" checked><span>地図を動かしたらバス停を自動更新</span></label>
-            <div id="trafficBusQuickNext" class="traffic-bus-instant" aria-label="選択したバス停の次の発車予定" hidden></div>
-            <div id="trafficBusMap" role="application" aria-label="バス停と選択したバス路線の登録形状が表示される地図"></div>
-            <div id="trafficBusMapStatus" class="traffic-bus-map-status" role="status" aria-live="polite" hidden></div>
-            <div id="trafficBusRouteLegend" class="traffic-bus-route-key" hidden>オレンジ色の線：選択した路線（登録されている場合）</div>
-            <a id="trafficBusGoogleDirections" class="traffic-bus-google-directions" href="#" target="_blank" rel="noopener noreferrer" hidden>Googleマップで交通経路を確認 ↗</a>
-            <p class="traffic-bus-map-note">右側で路線を選ぶと、登録されている走行経路を地図に表示します。</p>
-          </div>
-          <div class="traffic-bus-results">
-            <div class="traffic-bus-result-heading"><strong>近くのバス停・路線</strong><span id="trafficBusCount">未検索</span></div>
-            <input type="search" id="trafficBusSearch" placeholder="このエリアのバス停・路線名で検索" aria-label="バス停名・路線名・事業者を検索" autocomplete="off">
-            <div class="traffic-bus-kind-switch" role="group" aria-label="検索する対象">
-              <button type="button" data-bus-kind="stop" aria-pressed="true">バス停</button>
-              <button type="button" data-bus-kind="route" aria-pressed="false">一般・地方</button>
-              <button type="button" data-bus-kind="intercity" aria-pressed="false">高速・都市間</button>
-              <button type="button" data-bus-kind="airport" aria-pressed="false">空港連絡</button>
-            </div>
-            <div id="trafficBusRoutesFetch" class="traffic-bus-routes-fetch" hidden>
-              <button type="button" id="trafficBusRoutesLoad">路線を取得</button>
-              <p id="trafficBusRoutesStatus" role="status" aria-live="polite">この地域の路線も探せます。</p>
-            </div>
-            <div id="trafficBusList" class="traffic-bus-list" aria-live="polite"><p class="traffic-bus-list-note">検索すると、付近のバス停と登録済み路線が表示されます。</p></div>
-          </div>
-        </div>
-        <div id="trafficBusDetail" class="traffic-bus-detail" aria-live="polite">
-          <div class="traffic-bus-detail-empty">バス停または路線を選ぶと、ここに詳細を表示します。</div>
-        </div>
+        </details>
         <p class="traffic-bus-disclaimer">バス停や路線は地域によって掲載状況が異なります。発車時刻は予定情報で、遅延・運休は反映されません。お出かけ前に運行会社の最新案内をご確認ください。</p>
       </section>
       <div id="trafficComingSoon" class="traffic-coming hidden" aria-live="polite"></div>
@@ -15890,6 +15905,12 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
   let busLoading = false, busLoaded = false, busPartial = false, busKind = 'stop', busSearchedCenter = null, busSearchedRadius = 2200;
   let busSelectedId = null, busRequestId = 0, busController = null;
   let busMoveAutoTimer = null, busZoomUserIntentAt = 0;
+
+  let busRetryTimer = null, busAutomaticRetryRemaining = 1;
+  function cancelBusScheduledRetry() {
+    if (busRetryTimer !== null) clearTimeout(busRetryTimer);
+    busRetryTimer = null;
+  }
   function cancelBusMoveAutoSearch() {
     if (busMoveAutoTimer !== null) clearTimeout(busMoveAutoTimer);
     busMoveAutoTimer = null;
@@ -15928,7 +15949,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       // Keep the previous result visible while a new Overpass request is pending.
       // An empty rate-limit/error response must never erase existing markers.
       void loadBus();
-    }, 950);
+    }, 1400);
   }
   let busRoutesLoading = false, busRoutesState = 'idle', busRoutesRequestId = 0, busRoutesController = null;
   let busAirportRoutes = [], busAirportLoaded = false;
@@ -15936,12 +15957,21 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
   const busMarkerById = new Map();
   const DEFAULT_BUS_CENTER = [35.6812, 139.7671];
   const busNorm = value => String(value || '').toLocaleLowerCase();
-  const busMsg = message => {
+  const busMsg = (message, canRetry = false) => {
     const status = $('trafficBusStatus');
     if (!status) return;
     const display = String(message || '').trim();
     status.textContent = display;
     status.hidden = !display;
+    if (display && canRetry) {
+      const retry = node('button', 'traffic-bus-retry-action', '\u518d\u691c\u7d22\u3059\u308b');
+      retry.type = 'button';
+      retry.addEventListener('click', () => {
+        cancelBusScheduledRetry();
+        void loadBus();
+      });
+      status.append(' ', retry);
+    }
   };
   function busSelectedRadius() {
     const selected = $('trafficBusRadius')?.value || 'auto';
@@ -16059,6 +16089,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
   // old stops or route geometry on the new map.
   function resetBusAreaResults(message) {
     cancelBusMoveAutoSearch();
+    cancelBusScheduledRetry();
     cancelBusTimetable();
     busRequestId++;
     busController?.abort();
@@ -16381,8 +16412,8 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
   function attachBusTimetable(stop, host, multipleOsmStops = false) {
     const quick = $('trafficBusQuickNext');
     const section = node('section', 'traffic-bus-timetable');
-    const heading = node('h5', 'traffic-bus-subheading', '詳しい時刻表・乗り場位置');
-    const description = node('p', 'traffic-gtfs-match-note', '次便はBUS STOP MAPの上に表示します。全時刻表・乗り場候補の地図はここから確認できます。');
+    const heading = node('h5', 'traffic-bus-subheading', '詳しい時刻表');
+    const description = node('p', 'traffic-gtfs-match-note', '次の発車予定は上に表示されます。時間帯や乗り場を詳しく見る場合は下を開いてください。');
     const controls = node('div', 'traffic-bus-timetable-controls');
     const day = node('input', 'traffic-bus-day');
     day.type = 'date';
@@ -16412,7 +16443,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     quickWarning.hidden = true;
     const quickHead = node('div','traffic-bus-instant-head');
     const quickName = node('div','traffic-bus-instant-name');
-    quickName.append(node('span','traffic-bus-next-label','SELECTED STOP / 次のバス'),node('strong','',stop.name || '停留所名未登録'));
+    quickName.append(node('span','traffic-bus-next-label','次のバス'),node('strong','',stop.name || '停留所名未登録'));
     const dayLabel = node('label','traffic-bus-instant-day','日付');
     dayLabel.append(day);
     quickHead.append(quickName,dayLabel);
@@ -16421,7 +16452,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     official.href = 'https://www.google.com/search?q='+encodeURIComponent([stop.name,stop.operator,'バス停 公式 時刻表'].filter(Boolean).join(' '));
     official.target='_blank';official.rel='noopener noreferrer';
     const full = node('details','traffic-bus-full-details');
-    const fullTitle = node('summary','traffic-bus-full-summary','全時刻表・候補停留所の地図・詳細設定');
+    const fullTitle = node('summary','traffic-bus-full-summary','すべての発車時刻・乗り場の地図');
     full.append(fullTitle,controls,candidateHost,mapHost,output,official);
     section.append(heading,description,full);
     host.append(section);
@@ -16454,6 +16485,15 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       link.href=official.href;
       link.target='_blank';link.rel='noopener noreferrer';
       quickNext.append(link);
+      const alternative=node('button','bus-other-provider-button','別の時刻表も探す');
+      alternative.type='button';
+      alternative.addEventListener('click',()=>{
+        const other=$('busOtherSources');if(other)other.open=true;
+        document.dispatchEvent(new CustomEvent('withlog:odpt-search-stop',
+          {detail:{name:String(stop.name||'').trim()}}));
+        other?.scrollIntoView({behavior:'smooth',block:'start'});
+      });
+      quickNext.append(alternative);
     };
     const requestJson=async (path,params,token)=>{
       const response=await fetch(path+'?'+new URLSearchParams(params),{signal:controller.signal,cache:'no-store'});
@@ -16542,7 +16582,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
             const title=node('strong','traffic-bus-next-title');
             const detail=node('small','traffic-bus-next-detail');
             const more=node('div','traffic-bus-upcoming');
-            const label=node('span','traffic-bus-next-label','NEXT BUS / 次の発車予定');
+            const label=node('span','traffic-bus-next-label','次の発車予定');
             card.append(label,title,detail,more);
             quickNext.replaceChildren(card);
             // Include the server-calculated upcoming rows in case the day's
@@ -16573,7 +16613,18 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
                 title.textContent=isToday?`あと${left}分  ／  ${first.time}発`:`${first.time}発  （選択日の最初の便）`;
                 detail.textContent=`${first.route||'系統未登録'} ／ ${first.destination||'行先未登録'}`;
                 const next=upcoming.slice(1,4);
-                more.textContent=next.length?'その次：'+next.map(x=>`${x.time} ${x.route} / ${x.destination}`).join('  ｜  '):'その次の便は現在のデータにありません。';
+                more.replaceChildren();
+                if(next.length){
+                  more.append(node('span','bus-next-more-label','その次の便'));
+                  const list=node('div','bus-next-more-items');
+                  next.forEach(x=>{
+                    const row=node('div','bus-next-more-row');
+                    row.append(node('strong','',x.time||'--:--'),
+                      node('span','',`${x.route||'系統未登録'} ／ ${x.destination||'行先未登録'}`));
+                    list.append(row);
+                  });
+                  more.append(list);
+                }else more.textContent='続く便の情報はありません。';
               }else{
                 title.textContent=isToday?'本日の発車予定は終了':'この日の発車予定';
                 detail.textContent=isToday?'別の行先を選ぶか日付を変更してください。':'時刻表の一覧をご確認ください。';
@@ -16612,8 +16663,8 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       const token=serial;controller=new AbortController();
       if(candidateMap){candidateMap.remove();candidateMap=null;candidatePins=[];}
       mapHost.replaceChildren();
-      quickStatus.textContent='このバス停から乗れる次の便を探しています…';
-      noteQuick('次の発車予定を検索しています…');
+      quickStatus.textContent='次の発車時刻を確認中…';
+      noteQuick('利用できる時刻表を探しています…');
       quickPicker.replaceChildren();quickWarning.hidden = true;quickWarning.textContent = '';
       candidateHost.textContent='周辺の乗り場を探しています…';output.replaceChildren();
       try{
@@ -16654,7 +16705,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
           option.textContent=`${c.name} ／ ${c.source} ／ 約${c.distance_m}m${c.platform?' ／ 乗り場'+c.platform:''}${c.date_covered?'':' ／ この日付は期間外'}${c.has_timetable_records?'':' ／ 時刻登録なし'}`;
           select.append(option);
         }
-        const pickLabel=node('label','traffic-bus-instant-pick-label','乗り場・停留所を選択');
+        const pickLabel=node('label','traffic-bus-instant-pick-label','乗る場所（変更できます）');
         pickLabel.append(select);
         quickPicker.append(pickLabel);
         const choose=()=>{
@@ -16747,7 +16798,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     const head = node('div', 'traffic-bus-detail-head');
     const copy = node('div');
     const isGroup = type === 'group';
-    copy.append(node('span', 'traffic-bus-detail-kicker', isGroup ? 'BUS STOP / GROUP' : type === 'stop' ? 'BUS STOP / DETAILS' : 'BUS ROUTE / DETAILS'),
+    copy.append(node('span', 'traffic-bus-detail-kicker', isGroup ? 'バス停・乗り場' : type === 'stop' ? '選択したバス停' : '路線の詳細'),
       node('h4', '', item.name || '名称未登録'));
     if (isGroup) {
       copy.append(node('p','traffic-bus-detail-meta', `${item.stops.length}か所の登録地点 ／ 約${item.distance_m}m`));
@@ -16757,8 +16808,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       if (routes.length) copy.append(node('p','traffic-bus-detail-meta', `登録系統：${busShortNames(routes,8)}`));
       head.append(copy);
     } else if (type === 'stop') {
-      copy.append(node('p', 'traffic-bus-detail-meta', busStopLabel(item)),
-        node('p', 'traffic-bus-detail-meta', `地点 ${item.lat.toFixed(5)}, ${item.lon.toFixed(5)} ／ 中心から約 ${item.distance_m} m`));
+      copy.append(node('p', 'traffic-bus-detail-meta', busStopLabel(item)));
       const anchor = node('a', 'traffic-bus-detail-link', '地図アプリで開く ↗');
       anchor.href = 'https://www.google.com/maps/search/?api=1&query=' +
         encodeURIComponent(`${item.lat},${item.lon}`);
@@ -16809,22 +16859,25 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       host.append(odptGroupAction);
       host.append(node('p','traffic-bus-detail-meta','同名の近接地点をまとめています。実際の乗り場区分や運行事業者との一致は保証されません。'));
     } else if (type === 'stop') {
-      host.append(busStopFields(item));
+      const optionalInfo = node('details','bus-stop-optional-info');
+      optionalInfo.append(node('summary','','バス停の設備・登録情報を見る'),busStopFields(item));
       // Keep OSM and ODPT identities distinct: the user confirms a matching pole.
-      const odptAction = node('button','traffic-bus-odpt-link','このバス停の時刻表を探す');
+      const odptAction = node('button','traffic-bus-odpt-link','別の時刻表を探す');
       odptAction.type = 'button';
       odptAction.addEventListener('click', () => {
+        const other = $('busOtherSources'); if(other) other.open=true;
         document.dispatchEvent(new CustomEvent('withlog:odpt-search-stop', {
           detail: {name: String(item.name || '').trim()}
         }));
       });
-      host.append(odptAction, node('p','traffic-bus-detail-meta',
-        '時刻表がある場合、候補から乗り場を選んで発車時刻を確認できます。'));
+      optionalInfo.append(node('p','traffic-bus-detail-meta',
+        `登録地点：${item.lat.toFixed(5)}, ${item.lon.toFixed(5)} ／ 中心から約${item.distance_m}m`));
+      host.append(odptAction, optionalInfo);
       const osm = node('a','traffic-bus-detail-link','OpenStreetMapの登録地点 ↗');
       if (/^(node|way|relation)\/\d+$/.test(String(item.id))) {
         osm.href = `https://www.openstreetmap.org/${item.id}`;
         osm.target = '_blank'; osm.rel = 'noopener noreferrer';
-        host.append(osm);
+        optionalInfo.append(osm);
       }
       const group = busGroupForStop.get(item.id);
       if (group && group.stops.length > 1) {
@@ -16834,13 +16887,6 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
         host.append(returnBtn);
       }
     }
-    const cells = node('div', 'traffic-bus-info-grid');
-    cells.append(
-      busInfoBox('時刻表', '対応するバス停では、上部に次の発車予定を表示します。見つからない場合は公式時刻表をご確認ください。'),
-      busInfoBox('運行情報', '遅延・運休などの実データは未接続です。'),
-      busInfoBox('バスの現在位置', '車両位置のリアルタイムデータは未接続です。')
-    );
-    host.append(cells);
   }
   function focusBusNextBoard() {
     const target=$('trafficBusQuickNext');
@@ -17021,8 +17067,12 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     }
     if (busKind !== 'stop') host.append(busExternalSearch());
   }
-  async function loadBus(explicitAreaCenter = null) {
+  async function loadBus(explicitAreaCenter = null, automaticRetry = false) {
     if (mode !== 'bus' || !isOpen() || !ensureBusMap()) return;
+    if (!automaticRetry) {
+      cancelBusScheduledRetry();
+      busAutomaticRetryRemaining = 1;
+    }
     // An area change must win over an older, still-running Overpass request.
     // The coordinates passed by the selector, not an old map viewport, are authoritative.
     if (busLoading) {
@@ -17073,13 +17123,27 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       // Overpass can be rate-limited after several zooms. Keep the old pins
       // instead of replacing them with an empty limited/error payload.
       if (incomingState !== 'ready' && !(incomingState === 'stale' && result.updated_at)) {
+        // A short backend throttle is not a permanent failure. Retry only once
+        // for the current map selection and never retry after changing areas.
+        const retrySeconds = Math.ceil(Number(result.retry_after_seconds || 0));
+        if (incomingState === 'limited' && !busLoaded &&
+            retrySeconds > 0 && retrySeconds <= 20 && busAutomaticRetryRemaining > 0) {
+          busAutomaticRetryRemaining--;
+          busMsg('\u30d0\u30b9\u505c\u3092\u518d\u691c\u7d22\u3057\u3066\u3044\u307e\u3059\u2026');
+          busRetryTimer = setTimeout(() => {
+            busRetryTimer = null;
+            if (seq === busRequestId && isOpen() && mode === 'bus')
+              void loadBus(explicitAreaCenter, true);
+          }, (retrySeconds * 1000) + 300);
+          return;
+        }
         if (busLoaded) {
           busMsg('バス停を更新できませんでした。以前の表示はそのままご利用いただけます。');
           updateBusRadiusLabel();
           return;
         }
         busState = incomingState;
-        busMsg('バス停を表示できませんでした。しばらくしてからもう一度お試しください。');
+        busMsg('バス停を取得できませんでした。再検索をお試しください。', true);
         renderBusList();
         return;
       }
@@ -17154,7 +17218,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       if (seq !== busRequestId || err.name === 'AbortError') return;
       busState = busLoaded ? 'stale' : 'error';
       busMsg(busLoaded ? '更新できなかったため、前に表示したバス停を残しています。' :
-        'バス停を表示できませんでした。時間をおいて再検索してください。');
+        'バス停を取得できませんでした。再検索をお試しください。', !busLoaded);
       renderBusList();
       document.dispatchEvent(new CustomEvent('withlog:bus-area-search-finished', {
         detail: {state: 'error', stopCount: 0, routeCount: 0,
@@ -17202,6 +17266,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
   function close() {
     if (!isOpen()) return;
     cancelBusMoveAutoSearch();
+    cancelBusScheduledRetry();
     app.classList.remove('withlog-traffic-active');
     page.classList.add('hidden');
     page.setAttribute('aria-hidden', 'true');
@@ -17831,102 +17896,193 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
 @media(max-width:600px){#trafficPage .bus-area-always{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:12px}#trafficPage .bus-area-always .traffic-bus-area-label{grid-column:1/-1}#trafficPage .bus-area-always #trafficBusArea{width:100%;min-width:0;max-width:none}#trafficPage .bus-area-always #trafficBusLocate{padding:10px!important}}
 #trafficPage .bus-area-sync-status{margin:0 0 12px;padding:0 3px;font-size:11px;line-height:1.5;color:#e9c5ad}
 </style>
+<style id="withlog-bus-passenger-first-2026">
+/* Passenger-first hierarchy: area + search -> next departure -> map/list. */
+#trafficPage .bus-quick-finder{padding:17px 19px!important;margin:8px 0 15px!important;border-radius:18px!important}
+#trafficPage .bus-quick-title h3{font-size:23px!important;margin-bottom:3px!important}
+#trafficPage .bus-quick-title p{margin-bottom:11px!important;font-size:12px!important}
+#trafficPage .bus-quick-tabs{display:flex;justify-content:flex-start;flex-wrap:wrap;gap:7px;margin:0 0 13px!important}
+#trafficPage .bus-quick-tabs button{flex:0 0 auto;min-height:39px!important;padding:9px 13px!important;border-radius:999px!important;font-size:12px!important}
+#trafficPage .bus-area-always{margin:0 0 10px!important;padding:9px 12px!important}
+#trafficPage .bus-area-sync-status{display:none!important}
+#trafficPage .bus-quick-search{gap:8px!important}
+#trafficPage #busQuickInput{font-size:16px!important}
+#trafficPage .bus-quick-help{margin:9px 0 1px!important;font-size:12px!important;min-height:0!important}
+#trafficPage .bus-quick-actions{margin-top:6px!important}
+#trafficPage .bus-quick-actions button{background:transparent!important;border:none!important;padding:7px 3px!important;color:#f0c4a6!important;text-decoration:underline;text-underline-offset:3px}
+#trafficPage #trafficBusQuickNext{border:1px solid #9d663e!important;border-radius:18px!important;padding:17px 19px!important;margin:10px 0 13px!important;background:linear-gradient(110deg,#483024,#30231f)!important;scroll-margin-top:155px!important}
+#trafficPage .traffic-bus-instant-name strong{font-size:22px!important;line-height:1.35}
+#trafficPage .traffic-bus-instant-day{font-size:11px!important}
+#trafficPage .traffic-bus-instant-day input{border-radius:10px!important;background:#49362b!important;color:#fff!important;border:1px solid #9d6f51!important;padding:6px!important}
+#trafficPage .traffic-bus-instant-next .traffic-bus-next{padding:13px 16px!important;background:#5b3926!important;border:1px solid #b97849!important;border-radius:14px!important}
+#trafficPage .traffic-bus-instant-next .traffic-bus-next strong{font-size:28px!important;line-height:1.3!important}
+#trafficPage .traffic-bus-next-detail{font-size:13px!important;margin-top:4px!important}
+#trafficPage .bus-next-more-label{display:block;margin-bottom:6px;font-size:11px;font-weight:800;color:#edd0b8}
+#trafficPage .bus-next-more-items{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+#trafficPage .bus-next-more-row{min-width:0;display:grid;gap:3px;padding:9px;border:1px solid #78513a;border-radius:10px;background:#4b3226}
+#trafficPage .bus-next-more-row strong{color:#ffbf85;font-size:15px;font-variant-numeric:tabular-nums}
+#trafficPage .bus-next-more-row span{font-size:11px;line-height:1.4;color:#f4ded0;overflow-wrap:anywhere}
+@media(max-width:650px){#trafficPage .bus-next-more-items{grid-template-columns:1fr}}
+
+#trafficPage .traffic-gtfs-direction-title{font-size:12px!important;margin-bottom:8px!important}
+#trafficPage .traffic-bus-instant-pick-label select,#trafficPage .traffic-gtfs-direction-select{font-size:14px!important;min-height:42px!important}
+#trafficPage .bus-map-helper{font-size:12px;color:var(--wl-muted);line-height:1.5;padding:4px 4px 9px;margin:0}
+#trafficPage .traffic-bus-map-top,#trafficPage .traffic-bus-result-heading{padding:12px 14px!important}
+#trafficPage .traffic-bus-map-top strong,#trafficPage .traffic-bus-result-heading strong{font-size:13px!important;letter-spacing:0!important}
+#trafficPage .traffic-bus-map-note{display:none!important}
+#trafficPage .traffic-bus-results{min-height:320px!important}
+#trafficPage .traffic-bus-list{max-height:430px!important}
+#trafficPage .traffic-bus-list-item{padding:12px!important}
+#trafficPage .traffic-bus-list-item strong{font-size:13px!important}
+#trafficPage .traffic-bus-kind-switch{padding:0 13px 9px!important}
+#trafficPage .traffic-bus-kind-switch button{font-size:11px!important}
+#trafficPage #trafficBusDetail:has(>.traffic-bus-detail-empty){display:none!important}
+#trafficPage .traffic-bus-detail{padding:15px 17px!important;margin-top:11px!important;border-radius:17px!important}
+#trafficPage .traffic-bus-detail h4{font-size:17px!important}
+#trafficPage .traffic-bus-info-grid{display:none!important}
+#trafficPage .bus-stop-optional-info{margin:12px 0;padding:9px 12px;border:1px solid var(--wl-border);border-radius:11px}
+#trafficPage .bus-stop-optional-info>summary{cursor:pointer;color:var(--wl-muted);font-size:12px;font-weight:750}
+#trafficPage .traffic-bus-timetable{padding:12px!important;margin:10px 0!important;border-radius:12px!important}
+#trafficPage .traffic-bus-timetable .traffic-bus-subheading{font-size:12px!important}
+#trafficPage .traffic-bus-timetable .traffic-gtfs-match-note{font-size:11px!important}
+#trafficPage .bus-extra-sources{margin:12px 0 10px;border:1px solid var(--wl-border);border-radius:15px;padding:0 14px;background:var(--wl-surface)}
+#trafficPage .bus-extra-sources>summary{cursor:pointer;padding:14px 3px;color:var(--wl-ink);font-size:12px;font-weight:850}
+#trafficPage .bus-extra-sources[open]>summary{border-bottom:1px solid var(--wl-border)}
+#trafficPage .bus-extra-intro{color:var(--wl-muted);font-size:12px;margin:12px 0}
+#trafficPage .bus-extra-sources .traffic-odpt-bus,#trafficPage .bus-extra-sources .traffic-gtfs-route-panel{margin:12px 0!important}
+#trafficPage #trafficBusPanel[data-simple-mode="map"] #busOtherSources .traffic-odpt-bus,
+#trafficPage #trafficBusPanel[data-simple-mode="route"] #busOtherSources .traffic-odpt-bus,
+#trafficPage #trafficBusPanel[data-simple-mode="timetable"] #busOtherSources #trafficGtfsRoutePanel,
+#trafficPage #trafficBusPanel[data-simple-mode="map"] #busOtherSources #trafficGtfsRoutePanel{display:block!important}
+
+#trafficPage .bus-other-provider-button{padding:9px 13px!important;border-radius:9px!important;color:#fff!important;background:#a76d45!important;border:0!important;font-size:12px!important;font-weight:800}
+#trafficPage #trafficBusMap{height:390px!important}
+#trafficPage .traffic-bus-auto-toggle{padding:7px 12px!important}
+#trafficPage .traffic-bus-disclaimer{line-height:1.6!important;margin:12px 0!important}
+#trafficPage .traffic-bus-layout{align-items:start!important}
+@media(max-width:700px){
+ #trafficPage .bus-quick-finder{padding:14px!important}
+ #trafficPage .bus-quick-tabs{gap:5px!important}
+ #trafficPage .bus-quick-tabs button{font-size:11px!important;padding:9px 10px!important}
+ #trafficPage .bus-quick-search{grid-template-columns:minmax(0,1fr) auto!important}
+ #trafficPage .bus-quick-search label{grid-column:1/-1!important}
+ #trafficPage #busQuickSubmit{padding:11px 13px!important}
+ #trafficPage .traffic-bus-instant-next .traffic-bus-next strong{font-size:23px!important}
+ #trafficPage #trafficBusMap{height:325px!important}
+ #trafficPage .bus-map-helper{font-size:11px}
+}
+</style>
 <script id="withlog-bus-simple-controller-2026">
 (() => {
-  const $ = id => document.getElementById(id);
-  const root=$('trafficBusPanel'), form=$('busQuickForm'), input=$('busQuickInput');
-  if(!root||!form||!input)return;
+  const $=id=>document.getElementById(id);
+  const root=$('trafficBusPanel'),form=$('busQuickForm'),input=$('busQuickInput');
+  if(!root||!form||!input||root.dataset.passengerUiReady==='1')return;
+  root.dataset.passengerUiReady='1';
   const hints={
-    timetable:['停留所名','例：東京駅八重洲口、札幌駅、中沼中央','バス停名で時刻表を検索できます。見つからない場合は地図からも探せます。'],
-    route:['路線・系統名','例：東16、高速いわない号、空港連絡','地図の表示エリアで路線名を絞り込みます。遠方の路線は地域を変更して再検索してください。'],
-    map:['バス停・地名','例：中沼中央、東京駅、札幌駅','地図を動かして検索範囲を変えられます。エリア設定から全国の都市を選択できます。']
+    timetable:['バス停名','例：八王子駅北口、小樽駅前、札幌駅','エリアのバス停を探して、選ぶと次の発車予定を自動表示します。'],
+    route:['路線・系統名','例：東16、空港連絡','地図の近くの路線を探します。必要なら種類を切り替えてください。'],
+    map:['バス停・地名','例：小樽駅、八王子駅','地図のオレンジ色の点を選ぶと発車予定を確認できます。']
   };
   let mode='timetable';
-  const scrollTo = el => el?.scrollIntoView({behavior:'smooth',block:'start'});
-  function setMode(next,scroll=false){
+  let pendingTerm='';
+  const scrollTo=el=>el?.scrollIntoView({behavior:'smooth',block:'start'});
+  const areaSelect=$('trafficBusArea');
+  const extra=$('busOtherSources');
+  function setMode(next){
     if(!hints[next])return;
     mode=next;root.dataset.simpleMode=next;
     root.querySelectorAll('[data-bus-quick]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.busQuick===next)));
     $('busQuickLabel').textContent=hints[next][0];input.placeholder=hints[next][1];
     $('busQuickHelp').textContent=hints[next][2];
-    $('busQuickGtfs').hidden=next!=='timetable';
-    if(scroll)scrollTo($('busQuickFinder'));
+    $('busQuickGtfs').hidden=next==='route';
   }
-  function chooseCategory(category){const button=root.querySelector(`[data-bus-kind="${category}"]`);button?.click();}
-  root.querySelectorAll('[data-bus-quick]').forEach(b=>b.addEventListener('click',()=>setMode(b.dataset.busQuick)));
-  // Switch the visible quick-search tab directly on area changes. Do not rely
-  // exclusively on the separate map controller's custom event, which may not
-  // fire if the map is still initializing or its search is interrupted.
-  const areaSelect=$('trafficBusArea');
-  if(areaSelect){
-    areaSelect.addEventListener('change', () => {
-      if(areaSelect.value==='custom')return;
-      const parts=areaSelect.value.split(',').map(Number);
-      if(parts.length!==2 || !parts.every(Number.isFinite))return;
-      input.value='';
-      setMode('map');
-      const area=areaSelect.selectedOptions[0]?.textContent?.trim() || '選択エリア';
-      $('busQuickHelp').textContent=`${area}のバス停を検索しています。地図に結果が表示されます。`;
-      // Allow Leaflet's search handler to begin before scrolling into view.
-      requestAnimationFrame(() => root.querySelector('.traffic-bus-layout')?.scrollIntoView({behavior:'smooth',block:'start'}));
-    }, {capture:true});
+  const norm=s=>String(s||'').normalize('NFKC').replace(/[\s\u3000・()（）]/g,'').toLowerCase();
+  const localSearch=$('trafficBusSearch');
+  const list=$('trafficBusList');
+  function category(kind){root.querySelector(`[data-bus-kind="${kind}"]`)?.click();}
+  function findInCurrentArea(term,canDefer=false){
+    // Bus stops and GTFS are the primary timetable route. ODPT-only searches
+    // are an optional fallback, not the default for users outside Tokyo.
+    category('stop');
+    localSearch.value=term;
+    localSearch.dispatchEvent(new Event('input',{bubbles:true}));
+    const options=[...list.querySelectorAll('button.traffic-bus-list-item')];
+    const same=options.filter(b=>norm(b.querySelector('strong')?.textContent)===norm(term));
+    const unique=same.length===1?same[0]:options.length===1?options[0]:null;
+    if(unique){
+      unique.click();
+      $('busQuickHelp').textContent='バス停を選択しました。次の発車予定を確認中です。';
+      return true;
+    }
+    if(options.length>1){
+      $('busQuickHelp').textContent=`${options.length}件見つかりました。下の一覧から乗りたいバス停を選んでください。`;
+      scrollTo(root.querySelector('.traffic-bus-results'));
+      return true;
+    }
+    if(canDefer && ($('trafficBusAreaStatus')?.textContent||'').includes('検索中')){
+      pendingTerm=term;
+      $('busQuickHelp').textContent='周辺のバス停を探しています…';
+      return false;
+    }
+    $('busQuickHelp').textContent='このエリアの地図では見つかりませんでした。場所を変更するか「別の時刻表を探す」をお試しください。';
+    scrollTo(root.querySelector('.traffic-bus-results'));
+    return false;
   }
-  // Selecting an area is itself a search. Surface the existing automatic
-  // OSM lookup prominently instead of leaving the quick finder in timetable
-  // mode, which otherwise looks as if the user must enter a stop name.
-  document.addEventListener('withlog:bus-area-search-started', event => {
-    const area=event.detail?.areaName || '選択エリア';
-    input.value='';
+  root.querySelectorAll('[data-bus-quick]').forEach(b=>b.addEventListener('click',()=>{
+    setMode(b.dataset.busQuick);
+    if(mode==='route')category('route');
+    else if(mode==='timetable')category('stop');
+    if(mode==='map')scrollTo(root.querySelector('.traffic-bus-layout'));
+  }));
+  if(areaSelect)areaSelect.addEventListener('change',()=>{
+    if(areaSelect.value==='custom')return;
+    input.value='';pendingTerm='';localSearch.value='';localSearch.dispatchEvent(new Event('input',{bubbles:true}));
     setMode('map');
-    $('busQuickHelp').textContent=`${area}のバス停を自動で検索中です。検索ボタンを押す必要はありません。`;
-    scrollTo(root.querySelector('.traffic-bus-layout'));
+    const area=areaSelect.selectedOptions[0]?.textContent?.trim()||'選択エリア';
+    $('busQuickHelp').textContent=`${area}のバス停を検索しています…`;
+    // Map controller processes the same change; don't start an extra request.
+    requestAnimationFrame(()=>scrollTo(root.querySelector('.traffic-bus-layout')));
+  },{capture:true});
+  document.addEventListener('withlog:bus-area-search-started',event=>{
+    const area=event.detail?.areaName||'選択エリア';
+    setMode('map');
+    $('busQuickHelp').textContent=`${area}のバス停を探しています…`;
   });
-  document.addEventListener('withlog:bus-area-search-finished', event => {
+  document.addEventListener('withlog:bus-area-search-finished',event=>{
+    const {state,stopCount,areaName}=event.detail||{};
+    if(pendingTerm){const value=pendingTerm;pendingTerm='';findInCurrentArea(value);return;}
     if(mode!=='map')return;
-    const {state,stopCount,areaName}=event.detail || {};
-    $('busQuickHelp').textContent=state==='ready' || state==='stale'
-      ? `${areaName || '選択エリア'}：バス停${Number(stopCount)||0}件を取得しました。地図のピンを押すと詳細や時刻表を確認できます。`
-      : `${areaName || '選択エリア'}のバス停を取得できませんでした。地図下の状態表示を確認して再検索してください。`;
+    $('busQuickHelp').textContent=state==='ready'||state==='stale'
+      ? `${areaName||'選択エリア'}のバス停を表示しました。乗りたい場所を選んでください。`
+      : `${areaName||'選択エリア'}のバス停を取得できませんでした。地図の再検索をお試しください。`;
   });
   $('busQuickAdvanced').addEventListener('click',()=>{
     const opened=root.classList.toggle('bus-advanced-open');
     $('busQuickAdvanced').setAttribute('aria-expanded',String(opened));
-    $('busQuickAdvanced').textContent=opened?'エリア・検索範囲の設定を閉じる ▴':'エリア・検索範囲の設定 ▾';
+    $('busQuickAdvanced').textContent=opened?'検索範囲の設定を閉じる ▴':'検索範囲の設定 ▾';
     if(opened)scrollTo(root.querySelector('.traffic-bus-tools'));
   });
   $('busQuickGtfs').addEventListener('click',()=>{
-    setMode('map');root.classList.add('bus-advanced-open');
-    $('busQuickAdvanced').setAttribute('aria-expanded','true');
-    $('busQuickAdvanced').textContent='エリア・検索範囲の設定を閉じる ▴';
-    $('busQuickHelp').textContent='地図上で乗りたいバス停を選ぶと、発車時刻を確認できます。';
-    scrollTo(root.querySelector('.traffic-bus-layout'));
+    if(extra){extra.open=true;scrollTo(extra);}
   });
-  form.addEventListener('submit',e=>{
-    e.preventDefault();const term=input.value.trim();
-    if(mode==='timetable'){
-      if(term.length<2){$('busQuickHelp').textContent='停留所名を2文字以上入力してください。';input.focus();return;}
-      const query=$('trafficOdptBusQuery');query.value=term;
-      scrollTo(root.querySelector('.traffic-odpt-bus'));
-      if(typeof query.form?.requestSubmit==='function')query.form.requestSubmit();
-      else query.form?.querySelector('button[type="submit"]')?.click();
-      $('busQuickHelp').textContent='停留所を探しています。時刻が見つからない場合は地図からも探せます。';
+  form.addEventListener('submit',event=>{
+    event.preventDefault();const term=input.value.trim();
+    if(term.length<2){$('busQuickHelp').textContent='バス停名・系統名を2文字以上入力してください。';input.focus();return;}
+    if(mode==='route'){
+      localSearch.value=term;localSearch.dispatchEvent(new Event('input',{bubbles:true}));
+      category('route');
+      if(!$('trafficBusRoutesLoad')?.disabled)$('trafficBusRoutesLoad').click();
+      $('busQuickHelp').textContent='該当する路線を一覧から選んでください。';
+      scrollTo(root.querySelector('.traffic-bus-results'));
     }else{
-      setMode(mode);
-      const local=$('trafficBusSearch');local.value=term;local.dispatchEvent(new Event('input',{bubbles:true}));
-      chooseCategory(mode==='route'?'route':'stop');
-      if(mode==='route' && $('trafficBusRoutesLoad') && !$('trafficBusRoutesLoad').disabled){
-        $('trafficBusRoutesLoad').click();
-      }
-      if(mode==='route'){
-        $('busQuickHelp').textContent='地図の範囲内の一般・地方路線を表示します。高速・都市間／空港連絡は結果欄で種類を切り替えてください。';
-        scrollTo(root.querySelector('.traffic-bus-results'));
-      }else{
-        $('busQuickHelp').textContent='地図でバス停を選ぶと、次の発車予定を確認できます。';
-        scrollTo(root.querySelector('.traffic-bus-layout'));
-      }
+      // Timetables from GTFS are matched when an OSM stop is selected.
+      // This also works outside the ODPT participant area.
+      setMode('timetable');findInCurrentArea(term,true);
     }
   });
-  // Keep the area/radius tools accessible whenever bus map is opened from a new search.
+  // An ODPT-only result may be displayed in an accordion. Reveal it when
+  // the old stop-detail action requests a fallback search.
+  document.addEventListener('withlog:odpt-search-stop',()=>{if(extra)extra.open=true;});
   setMode('timetable');
 })();
 </script>
