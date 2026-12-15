@@ -16417,7 +16417,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     dayLabel.append(day);
     quickHead.append(quickName,dayLabel);
     controls.append(radius,find);
-    const official = node('a','traffic-bus-detail-link','公式時刻表を検索 ↗');
+    const official = node('a','traffic-bus-detail-link','運行会社の公式時刻表を探す ↗');
     official.href = 'https://www.google.com/search?q='+encodeURIComponent([stop.name,stop.operator,'バス停 公式 時刻表'].filter(Boolean).join(' '));
     official.target='_blank';official.rel='noopener noreferrer';
     const full = node('details','traffic-bus-full-details');
@@ -16447,6 +16447,13 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     busActiveTimetableDispose = () => {cancel(); if(candidateMap){candidateMap.remove();candidateMap=null;} };
     const noteQuick = message => {
       quickNext.replaceChildren(node('p','traffic-bus-instant-message',message));
+    };
+    const officialFallback = message => {
+      noteQuick(message);
+      const link=node('a','traffic-bus-detail-link','この停留所の公式時刻表を探す ↗');
+      link.href=official.href;
+      link.target='_blank';link.rel='noopener noreferrer';
+      quickNext.append(link);
     };
     const requestJson=async (path,params,token)=>{
       const response=await fetch(path+'?'+new URLSearchParams(params),{signal:controller.signal,cache:'no-store'});
@@ -16611,7 +16618,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       candidateHost.textContent='周辺の乗り場を探しています…';output.replaceChildren();
       try{
         const data=await requestJson('/api/traffic/bus/gtfs/stop-candidates',{
-          latitude:stop.lat,longitude:stop.lon,name:stop.name,radius_m:radius.value,day:day.value},token);
+          latitude:stop.lat,longitude:stop.lon,name:stop.name,operator:stop.operator||'',radius_m:radius.value,day:day.value},token);
         if(!data)return;
         candidateHost.replaceChildren();
         candidateHost.append(node('p','',data.note||''));
@@ -16621,7 +16628,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
           const msg=data.state==='unavailable'?'この地域の時刻表は現在ご利用いただけません。':
             data.state==='error'?'時刻表を読み込めませんでした。':'付近の乗り場が見つかりません。範囲を広げてください。';
           quickStatus.textContent='この停留所の時刻を自動取得できませんでした。';
-          noteQuick(msg);
+          officialFallback(msg);
           output.append(node('p','traffic-gtfs-match-warning',msg));return;
         }
         candidateHost.append(node('p','',`${choices.length}か所の候補があります。方向が違う乗り場も含まれるため、ご確認ください。`));
@@ -16722,7 +16729,10 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
             : 'この日付の発車時刻が取得できません。日付や候補を確認してください。';
           noteQuick('対応する乗り場を選択すると、時刻表を自動で表示します。');
         }
-      }catch(e){if(e.name!=='AbortError'&&token===serial){candidateHost.textContent='停留所候補の取得に失敗しました。通信状態をご確認ください。';}}
+      }catch(e){if(e.name!=='AbortError'&&token===serial){
+        candidateHost.textContent='停留所候補の取得に失敗しました。通信状態をご確認ください。';
+        officialFallback('時刻表を読み込めませんでした。公式時刻表をご確認ください。');
+      }}
     };
     find.addEventListener('click',()=>void search());
     radius.addEventListener('change',()=>void search());

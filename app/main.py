@@ -4284,8 +4284,8 @@ from zoneinfo import ZoneInfo as _GTFSZoneInfo
 
 _GTFS_CACHE = {}
 _GTFS_LOCK = threading.Lock()
-_GTFS_MAX_UNCOMPRESSED = 75 * 1024 * 1024
-_GTFS_MAX_ARCHIVE_BYTES = 30 * 1024 * 1024
+_GTFS_MAX_UNCOMPRESSED = 140 * 1024 * 1024
+_GTFS_MAX_ARCHIVE_BYTES = 42 * 1024 * 1024
 _GTFS_REFRESH_SECONDS = 86400
 _GTFS_REMOTE_SOURCES = (
     {
@@ -4502,6 +4502,98 @@ _GTFS_REMOTE_SOURCES += (
 )
 
 
+
+# Additional licensed ODPT GTFS-JP datasets. WITHLOG already has ODPT_API_KEY in
+# Render. Authentication is applied ONLY on the server when a ZIP is requested.
+# The operator and data edition may change; validate downloaded ZIP at runtime.
+# Some operators provide data under ODPT's Basic License; show operator credit.
+_GTFS_ODPT_SOURCES = (
+    {'id': 'odpt-nishitokyo', 'name': '西東京バス', 'region': '東京都・八王子／あきる野／青梅',
+     'latitude': 35.665, 'longitude': 139.285, 'radius_km': 58,
+     'url': 'https://api.odpt.org/api/v4/files/odpt/NishiTokyoBus/NTBus.zip?date=current',
+     'credit_url': 'https://ckan.odpt.org/dataset/nishi_tokyo_bus_nt_bus', 'license': 'ODPT基本ライセンス', 'odpt_required': True},
+    {'id': 'odpt-keio', 'name': '京王バス', 'region': '東京都・多摩／新宿／八王子周辺',
+     'latitude': 35.668, 'longitude': 139.48, 'radius_km': 64,
+     'url': 'https://api.odpt.org/api/v4/files/odpt/KeioBus/AllLines.zip?date=current',
+     'credit_url': 'https://ckan.odpt.org/dataset/keio_bus_all_lines', 'license': 'ODPT基本ライセンス', 'odpt_required': True},
+    {'id': 'odpt-kanto', 'name': '関東バス', 'region': '東京都・中野／杉並／武蔵野周辺',
+     'latitude': 35.705, 'longitude': 139.62, 'radius_km': 31,
+     'url': 'https://api.odpt.org/api/v4/files/odpt/KantoBus/AllLines.zip?date=current',
+     'credit_url': 'https://ckan.odpt.org/dataset/kanto_bus_all_lines', 'license': 'ODPT基本ライセンス', 'odpt_required': True},
+    {'id': 'odpt-odakyu', 'name': '小田急バス', 'region': '東京都・三鷹／調布／世田谷周辺',
+     'latitude': 35.664, 'longitude': 139.579, 'radius_km': 32,
+     'url': 'https://api.odpt.org/api/v4/files/odpt/OdakyuBus/AIILines.zip?date=current',
+     'credit_url': 'https://ckan.odpt.org/dataset/odakyu_bus_aii_lines', 'license': 'ODPT基本ライセンス', 'odpt_required': True},
+    {'id': 'odpt-toei-gtfs', 'name': '都営バス', 'region': '東京都・23区周辺',
+     'latitude': 35.688, 'longitude': 139.76, 'radius_km': 29,
+     'url': 'https://api-public.odpt.org/api/v4/files/Toei/data/ToeiBus-GTFS.zip',
+     'credit_url': 'https://ckan.odpt.org/dataset/b_bus_gtfs_jp-toei', 'license': '公共交通オープンデータ（東京都交通局）'},
+    {'id': 'odpt-yokohama', 'name': '横浜市営バス', 'region': '神奈川県・横浜市周辺',
+     'latitude': 35.45, 'longitude': 139.62, 'radius_km': 36,
+     'url': 'https://api.odpt.org/api/v4/files/odpt/YokohamaMunicipal/Bus.zip?date=current',
+     'credit_url': 'https://ckan.odpt.org/dataset/yokohama_municipal_bus', 'license': 'ODPT基本ライセンス', 'odpt_required': True},
+    {'id': 'odpt-kawasaki-city', 'name': '川崎市バス', 'region': '神奈川県・川崎市周辺',
+     'latitude': 35.567, 'longitude': 139.69, 'radius_km': 25,
+     'url': 'https://api.odpt.org/api/v4/files/odpt/TransportationBureau_CityOfKawasaki/AllLines.zip?date=current',
+     'credit_url': 'https://ckan.odpt.org/dataset/transportation_bureau_city_of_kawasaki_all_lines', 'license': 'ODPT基本ライセンス', 'odpt_required': True},
+    {'id': 'odpt-rinko', 'name': '川崎鶴見臨港バス', 'region': '神奈川県・川崎／横浜市鶴見区周辺',
+     'latitude': 35.523, 'longitude': 139.695, 'radius_km': 25,
+     'url': 'https://api.odpt.org/api/v4/files/odpt/KawasakiTsurumiRinkoBus/allrinko.zip?date=current',
+     'credit_url': 'https://ckan.odpt.org/dataset/', 'license': 'ODPT基本ライセンス', 'odpt_required': True},
+    {'id': 'odpt-keiseitransit', 'name': '京成トランジットバス', 'region': '千葉県・市川／浦安周辺',
+     'latitude': 35.69, 'longitude': 139.93, 'radius_km': 23,
+     'url': 'https://api.odpt.org/api/v4/files/odpt/KeiseiTransitBus/AllLines.zip?date=current',
+     'credit_url': 'https://ckan.odpt.org/dataset/', 'license': 'CC BY 4.0', 'odpt_required': True},
+    {'id': 'odpt-gunma', 'name': '群馬バス', 'region': '群馬県・高崎／前橋周辺',
+     'latitude': 36.32, 'longitude': 139.02, 'radius_km': 56,
+     'url': 'https://api.odpt.org/api/v4/files/odpt/GunmaBus/AllLines.zip?date=current',
+     'credit_url': 'https://ckan.odpt.org/dataset/', 'license': 'CC BY 4.0', 'odpt_required': True},
+    {'id': 'odpt-kanetsu', 'name': '関越交通', 'region': '群馬県・前橋／渋川／沼田周辺',
+     'latitude': 36.50, 'longitude': 139.03, 'radius_km': 68,
+     'url': 'https://api.odpt.org/api/v4/files/odpt/Kan_etsuTransportation/AllLines.zip?date=current',
+     'credit_url': 'https://ckan.odpt.org/dataset/', 'license': 'CC BY 4.0', 'odpt_required': True},
+    {'id': 'odpt-takushoku-local', 'name': '北海道拓殖バス（一般路線）', 'region': '北海道・帯広／十勝',
+     'latitude': 42.93, 'longitude': 143.20, 'radius_km': 95,
+     'url': 'https://api.odpt.org/api/v4/files/odpt/HokkaidoTakushokuBus/Takusyoku_regular_line.zip?date=current',
+     'credit_url': 'https://www.takubus.com/', 'license': 'ODPT基本ライセンス', 'odpt_required': True},
+    {'id': 'odpt-takushoku-highway', 'name': '北海道拓殖バス（都市間）', 'region': '北海道・帯広／十勝',
+     'latitude': 42.93, 'longitude': 143.20, 'radius_km': 112,
+     'url': 'https://api.odpt.org/api/v4/files/odpt/HokkaidoTakushokuBus/Takusyoku_highway_line.zip?date=current',
+     'credit_url': 'https://www.takubus.com/', 'license': 'ODPT基本ライセンス', 'odpt_required': True},
+)
+
+# Open-licensed regional feeds in northern Kanto. These cover selected routes,
+# not all buses in Tochigi/Ibaraki. URLs are listed in the GTFS repository.
+_GTFS_REMOTE_SOURCES += (
+    {'id': 'ibaraki-hitachinaka', 'name': 'ひたちなか市スマイルあおぞらバス',
+     'region': '茨城県・ひたちなか／勝田', 'latitude': 36.396, 'longitude': 140.535,
+     'radius_km': 27,
+     'url': 'https://api.gtfs-data.jp/v2/organizations/hitachinakacity/feeds/Hitachinaka-smileaozorabus/files/feed.zip?rid=current',
+     'credit_url': 'https://gtfs-data.jp/', 'license': 'CC BY 4.0'},
+    {'id': 'tochigi-nikko', 'name': '日光市営バス',
+     'region': '栃木県・日光／今市周辺', 'latitude': 36.719, 'longitude': 139.697,
+     'radius_km': 55,
+     'url': 'https://api.gtfs-data.jp/v2/organizations/nikkocity/feeds/nikkocity/files/feed.zip?rid=current',
+     'credit_url': 'https://www.city.nikko.lg.jp/kurashi_tetsuzuki/bus_kokyokotsu/1/7943.html',
+     'license': 'CC BY 4.0'},
+    {'id': 'tochigi-nasu', 'name': '那須町町民バス',
+     'region': '栃木県・那須町周辺', 'latitude': 37.018, 'longitude': 140.121,
+     'radius_km': 32,
+     'url': 'https://api.gtfs-data.jp/v2/organizations/nasutown/feeds/nasutown/files/feed.zip?rid=current',
+     'credit_url': 'https://www.town.nasu.lg.jp/0085/info-0000001422-1.html',
+     'license': 'CC BY 4.0'},
+    {'id': 'tochigi-nasushiobara', 'name': '那須塩原市地域バス',
+     'region': '栃木県・那須塩原／黒磯周辺', 'latitude': 36.97, 'longitude': 140.05,
+     'radius_km': 42,
+     'url': 'https://api.gtfs-data.jp/v2/organizations/nasushiobaracity/feeds/chiikibasu/files/feed.zip?rid=current',
+     'credit_url': 'https://gtfs-data.jp/', 'license': 'CC BY 4.0'},
+    {'id': 'tochigi-otawara', 'name': '大田原市営バス',
+     'region': '栃木県・大田原市周辺', 'latitude': 36.87, 'longitude': 140.00,
+     'radius_km': 34,
+     'url': 'https://api.gtfs-data.jp/v2/organizations/otawaracity/feeds/Ohtawaracitybus/files/feed.zip?rid=current',
+     'credit_url': 'https://gtfs-data.jp/', 'license': 'CC BY 4.0'},
+)
+
 # Hokkaido Open Data Platform (HODA): requires the provider's usage-purpose
 # registration before use. Do not fetch these feeds until the operator has
 # completed that registration and explicitly enabled them in Render.
@@ -4548,6 +4640,65 @@ _GTFS_HODA_SOURCES += (
         'license': 'CC BY 4.0', 'registration_required': True,
     },
 )
+
+# Additional published GTFS ZIP links in the HODA GTFS catalog. Registration
+# gating is the same as for the original HODA sources above.  These are
+# geographically scoped: the presence of a source never guarantees every stop.
+_GTFS_HODA_SOURCES += (
+    {'id': 'hoda-abashiri', 'name': '網走バス', 'region': '北海道・網走／女満別',
+     'latitude': 44.02, 'longitude': 144.27, 'radius_km': 82,
+     'url': 'https://ckan.hoda.jp/dataset/24d1dd70-5395-4d6b-b41f-0d83e8eabdb9/resource/c84abf64-f7ba-4d22-8cc1-acac7adbdc6f/download/abashiri_bus.zip',
+     'credit_url': 'https://ckan.hoda.jp/dataset/gtfs-data', 'license': 'CC BY 4.0', 'registration_required': True},
+    {'id': 'hoda-akan', 'name': '阿寒バス', 'region': '北海道・釧路／阿寒',
+     'latitude': 43.05, 'longitude': 144.08, 'radius_km': 110,
+     'url': 'https://ckan.hoda.jp/dataset/24d1dd70-5395-4d6b-b41f-0d83e8eabdb9/resource/e3bb6e27-d2bb-4925-a42c-adb5f49bb924/download/akan_bus.zip',
+     'credit_url': 'https://ckan.hoda.jp/dataset/gtfs-data', 'license': 'CC BY 4.0', 'registration_required': True},
+    {'id': 'hoda-asahikawa', 'name': '旭川電気軌道', 'region': '北海道・旭川／東神楽',
+     'latitude': 43.767, 'longitude': 142.37, 'radius_km': 68,
+     'url': 'https://ckan.hoda.jp/dataset/24d1dd70-5395-4d6b-b41f-0d83e8eabdb9/resource/41ea2ac6-c6e4-47b2-9c1c-b482feaee17c/download/asahikawa_denki.zip',
+     'credit_url': 'https://ckan.hoda.jp/dataset/gtfs-data', 'license': 'CC BY 4.0', 'registration_required': True},
+    {'id': 'hoda-atsuma', 'name': 'あつまバス', 'region': '北海道・厚真／苫小牧',
+     'latitude': 42.73, 'longitude': 141.88, 'radius_km': 65,
+     'url': 'https://ckan.hoda.jp/dataset/24d1dd70-5395-4d6b-b41f-0d83e8eabdb9/resource/40e699d6-03c7-4191-b328-5e9c13841ab2/download/atsuma_bus.zip',
+     'credit_url': 'https://ckan.hoda.jp/dataset/gtfs-data', 'license': 'CC BY 4.0', 'registration_required': True},
+    {'id': 'hoda-bankei', 'name': 'ばんけいバス', 'region': '北海道・札幌市西部',
+     'latitude': 43.03, 'longitude': 141.28, 'radius_km': 21,
+     'url': 'https://ckan.hoda.jp/dataset/24d1dd70-5395-4d6b-b41f-0d83e8eabdb9/resource/889906b8-eb1a-41c3-a7b3-75cd69aa891f/download/bankei_bus.zip',
+     'credit_url': 'https://ckan.hoda.jp/dataset/gtfs-data', 'license': 'CC BY 4.0', 'registration_required': True},
+    {'id': 'hoda-engan', 'name': '沿岸バス', 'region': '北海道・留萌／羽幌',
+     'latitude': 44.05, 'longitude': 141.65, 'radius_km': 152,
+     'url': 'https://ckan.hoda.jp/dataset/24d1dd70-5395-4d6b-b41f-0d83e8eabdb9/resource/0dd30c37-4d45-4a23-8f86-12b74f6e65e1/download/engan_bus.zip',
+     'credit_url': 'https://ckan.hoda.jp/dataset/gtfs-data', 'license': 'CC BY 4.0', 'registration_required': True},
+    {'id': 'hoda-furano', 'name': 'ふらのバス', 'region': '北海道・富良野',
+     'latitude': 43.34, 'longitude': 142.38, 'radius_km': 60,
+     'url': 'https://ckan.hoda.jp/dataset/24d1dd70-5395-4d6b-b41f-0d83e8eabdb9/resource/3623aa5b-7d0b-4621-a3c8-b09e55863d27/download/furano_bus.zip',
+     'credit_url': 'https://ckan.hoda.jp/dataset/gtfs-data', 'license': 'CC BY 4.0', 'registration_required': True},
+    {'id': 'hoda-kushiro', 'name': 'くしろバス', 'region': '北海道・釧路',
+     'latitude': 42.98, 'longitude': 144.38, 'radius_km': 75,
+     'url': 'https://ckan.hoda.jp/dataset/24d1dd70-5395-4d6b-b41f-0d83e8eabdb9/resource/dd2557d2-39f9-4e03-8703-117c64eaabe2/download/kushiro_bus.zip',
+     'credit_url': 'https://ckan.hoda.jp/dataset/gtfs-data', 'license': 'CC BY 4.0', 'registration_required': True},
+    {'id': 'hoda-dohoku', 'name': '道北バス', 'region': '北海道・旭川／上川／名寄',
+     'latitude': 43.78, 'longitude': 142.37, 'radius_km': 145,
+     'url': 'https://ckan.hoda.jp/dataset/24d1dd70-5395-4d6b-b41f-0d83e8eabdb9/resource/a89a7707-f346-45e7-8f98-0da0f3332531/download/dohoku_bus.zip',
+     'credit_url': 'https://ckan.hoda.jp/dataset/gtfs-data', 'license': 'CC BY 4.0', 'registration_required': True},
+    {'id': 'hoda-hokumon', 'name': '北紋バス', 'region': '北海道・紋別',
+     'latitude': 44.35, 'longitude': 143.35, 'radius_km': 100,
+     'url': 'https://ckan.hoda.jp/dataset/24d1dd70-5395-4d6b-b41f-0d83e8eabdb9/resource/226fe0ae-79af-4971-b15f-332770cdc9c1/download/hokumon_bus.zip',
+     'credit_url': 'https://ckan.hoda.jp/dataset/gtfs-data', 'license': 'CC BY 4.0', 'registration_required': True},
+    {'id': 'hoda-soya', 'name': '宗谷バス', 'region': '北海道・稚内／宗谷',
+     'latitude': 45.41, 'longitude': 141.67, 'radius_km': 165,
+     'url': 'https://ckan.hoda.jp/dataset/24d1dd70-5395-4d6b-b41f-0d83e8eabdb9/resource/04e3efd7-29fd-4295-ab8d-d27933f94bbc/download/soya_bus.zip',
+     'credit_url': 'https://ckan.hoda.jp/dataset/gtfs-data', 'license': 'CC BY 4.0', 'registration_required': True},
+    {'id': 'hoda-iwanai', 'name': '岩内町コミュニティバス', 'region': '北海道・岩内',
+     'latitude': 42.98, 'longitude': 140.51, 'radius_km': 34,
+     'url': 'https://ckan.hoda.jp/dataset/24d1dd70-5395-4d6b-b41f-0d83e8eabdb9/resource/a3be17ab-40ab-4b7d-9051-03562baf2ed4/download/iwanaicho_com.zip',
+     'credit_url': 'https://ckan.hoda.jp/dataset/gtfs-data', 'license': 'CC BY 4.0', 'registration_required': True},
+    {'id': 'hoda-rankoshi', 'name': '蘭越町コミュニティバス', 'region': '北海道・蘭越／ニセコ',
+     'latitude': 42.80, 'longitude': 140.52, 'radius_km': 47,
+     'url': 'https://ckan.hoda.jp/dataset/24d1dd70-5395-4d6b-b41f-0d83e8eabdb9/resource/595f0db5-9e55-43a5-8b85-74c3edcd7da7/download/rankoshicho_com.zip',
+     'credit_url': 'https://ckan.hoda.jp/dataset/gtfs-data', 'license': 'CC BY 4.0', 'registration_required': True},
+)
+
 _GTFS_HODA_REGISTER_URL = 'https://forms.gle/BhaWhWDUqnwm8WHq9'
 
 
@@ -4564,7 +4715,7 @@ def _gtfs_distance(a, b, c, d):
     return 12742000 * _gtfs_math.asin(min(1, _gtfs_math.sqrt(max(0, x))))
 
 
-def _gtfs_source_candidates(lat, lon):
+def _gtfs_source_candidates(lat, lon, operator_hint=''):
     result = []
     custom = Path(os.environ.get('GTFS_BUS_PATH', 'static/gtfs/bus.zip'))
     if custom.is_file():
@@ -4585,15 +4736,60 @@ def _gtfs_source_candidates(lat, lon):
         for source in _GTFS_HODA_SOURCES:
             if _gtfs_distance(lat, lon, source['latitude'], source['longitude']) <= source['radius_km'] * 1000:
                 result.append(source)
+    if os.environ.get('GTFS_AUTO_PUBLIC', '1') != '0':
+        for source in _GTFS_ODPT_SOURCES:
+            if source.get('odpt_required') and not os.getenv('ODPT_API_KEY', '').strip():
+                continue
+            if _gtfs_distance(lat, lon, source['latitude'], source['longitude']) <= source['radius_km'] * 1000:
+                result.append(source)
+    # The actual boarding company's data takes precedence, then nearby sources.
+    # Avoid a province-wide dataset shadowing an operator at the selected stop.
+    def priority(src):
+        hint = re.sub(r'[\s　()（）・]', '', str(operator_hint or ''))
+        name = re.sub(r'[\s　()（）・]', '', str(src.get('name', '')))
+        match = bool(hint and name and (hint in name or name in hint))
+        # "Hokkaido express" is widespread; use it only after local sources.
+        broad = src.get('id') == 'hoda-express'
+        distance = _gtfs_distance(lat, lon, src.get('latitude', lat), src.get('longitude', lon))
+        return (0 if match else 1, 1 if broad else 0, distance)
+    result.sort(key=priority)
     return result
 
+
+# Date-aware ODPT versions from the published resource catalog. The endpoint's
+# ?date=current can point to an uploaded FUTURE edition, so an effective-date
+# choice is essential for today's bus timetable. These are release identifiers,
+# not manually invented bus times. A fixed edition failing to download falls
+# back to the ordinary current feed, which is still calendar-checked.
+_GTFS_ODPT_VERSION_DATES = {
+    'odpt-nishitokyo': ('20261001', '20261216', '20261229', '20270104'),
+    'odpt-keio': ('20261201',),
+    'odpt-kanto': ('20261014',),
+    'odpt-odakyu': ('20260924',),
+    'odpt-kawasaki-city': ('20261101',),
+    'odpt-yokohama': ('20261101',),
+}
 
 # Historical editions can be supplied from a persistent, operator-approved directory.
 # Format: GTFS_ARCHIVE_DIR/<source_id>/<edition>.zip . We never fabricate past service.
 # Render's /tmp is ephemeral; use a persistent disk or include appropriately licensed
 # archive files in the deployed project when historical timetable access is needed.
-def _gtfs_available_editions(source):
+def _gtfs_available_editions(source, selected_day=None):
     result = [source]
+    if source.get('odpt_required') and selected_day:
+        published = _GTFS_ODPT_VERSION_DATES.get(source.get('id'), ())
+        requested_key = selected_day.strftime('%Y%m%d')
+        eligible = [key for key in published if key <= requested_key]
+        if eligible:
+            from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+            parts = urlsplit(source['url'])
+            qs = dict(parse_qsl(parts.query))
+            version = max(eligible)
+            qs['date'] = version
+            dated_url = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(qs), ''))
+            result.insert(0, {**source, 'id': source['id'] + '--edition--' + version,
+                              'base_source_id': source['id'], 'edition': version,
+                              'url': dated_url, 'name': source['name'] + '（指定日対応版）'})
     root = Path(os.environ.get('GTFS_ARCHIVE_DIR', 'static/gtfs/history'))
     source_id = str(source.get('id', ''))
     if not re.fullmatch(r'[a-zA-Z0-9_-]{1,100}', source_id):
@@ -4610,9 +4806,9 @@ def _gtfs_available_editions(source):
     return result
 
 
-def _gtfs_matching_editions(latitude, longitude):
-    return [edition for source in _gtfs_source_candidates(latitude, longitude)
-            for edition in _gtfs_available_editions(source)]
+def _gtfs_matching_editions(latitude, longitude, operator_hint='', selected_day=None):
+    return [edition for source in _gtfs_source_candidates(latitude, longitude, operator_hint)
+            for edition in _gtfs_available_editions(source, selected_day)]
 
 
 def _gtfs_day_covered(feed, selected_date):
@@ -4647,10 +4843,23 @@ def _gtfs_download_remote(source):
     cache_file = cache_root / (source['id'] + '.zip')
     if cache_file.is_file() and time.time() - cache_file.stat().st_mtime < _GTFS_REFRESH_SECONDS:
         return cache_file
-    req = _gtfs_urlrequest.Request(source['url'], headers={
+    download_url = source['url']
+    if source.get('odpt_required'):
+        # Only an allowlisted ODPT endpoint receives this token. Never log the URL.
+        token = os.environ.get('ODPT_API_KEY', '').strip()
+        if not token:
+            raise ValueError('ODPT API key is not configured')
+        from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+        parts = urlsplit(download_url)
+        if parts.scheme != 'https' or parts.netloc != 'api.odpt.org':
+            raise ValueError('Invalid ODPT feed host')
+        qs = dict(parse_qsl(parts.query, keep_blank_values=True))
+        qs['acl:consumerKey'] = token
+        download_url = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(qs), ''))
+    req = _gtfs_urlrequest.Request(download_url, headers={
         'User-Agent': 'WITHLOG-GTFS-Viewer/1.0 (public timetable cache)', 'Accept': 'application/zip'})
     try:
-        with _gtfs_urlrequest.urlopen(req, timeout=12) as response:
+        with _gtfs_urlrequest.urlopen(req, timeout=9) as response:
             declared_length = int(response.headers.get('Content-Length', '0') or 0)
             if declared_length > _GTFS_MAX_ARCHIVE_BYTES:
                 raise ValueError('GTFS ZIP exceeds size limit')
@@ -4678,6 +4887,7 @@ def _gtfs_parse(path, source):
     identity = (str(path.resolve()), stat.st_mtime_ns, stat.st_size)
     cached = _GTFS_CACHE.get(source['id'])
     if cached and cached['identity'] == identity:
+        _GTFS_CACHE[source['id']] = _GTFS_CACHE.pop(source['id'])
         return cached['feed']
     if stat.st_size > _GTFS_MAX_ARCHIVE_BYTES:
         raise ValueError('GTFS ZIP exceeds size limit')
@@ -4693,6 +4903,13 @@ def _gtfs_parse(path, source):
                 return []
             with archive.open(names[name]) as file:
                 return list(_gtfs_csv.DictReader(_gtfs_io.TextIOWrapper(file, encoding='utf-8-sig', newline='')))
+        def stream_rows(name):
+            # Do not allocate a second entire stop_times.txt table in memory.
+            if name not in names:
+                return
+            with archive.open(names[name]) as file:
+                yield from _gtfs_csv.DictReader(_gtfs_io.TextIOWrapper(
+                    file, encoding='utf-8-sig', newline=''))
         indexed = []
         for row in read('stops.txt'):
             try:
@@ -4708,11 +4925,15 @@ def _gtfs_parse(path, source):
         exceptions = {(e.get('service_id'),e.get('date')):e.get('exception_type') for e in read('calendar_dates.txt')}
         times = {}
         trip_stop_rows = {}
-        for row in read('stop_times.txt'):
-            sid = row.get('stop_id')
-            if sid and row.get('trip_id') in trips:
+        for original in stream_rows('stop_times.txt'):
+            sid, tid = original.get('stop_id'), original.get('trip_id')
+            if sid and tid in trips:
+                # Compact fields are sufficient for timetable and route sequence.
+                # Other GTFS-JP optional columns can be large and are not used.
+                row = {key: original.get(key) for key in
+                       ('stop_id','trip_id','departure_time','arrival_time','stop_sequence')}
                 times.setdefault(sid,[]).append(row)
-                trip_stop_rows.setdefault(row['trip_id'],[]).append(row)
+                trip_stop_rows.setdefault(tid,[]).append(row)
         dates = [row.get('start_date','') for row in calendars.values()]
         dates.extend(e[1] for e in exceptions if e[1])
         ends = [row.get('end_date','') for row in calendars.values()]
@@ -4724,7 +4945,10 @@ def _gtfs_parse(path, source):
                       calendars=calendars, exceptions=exceptions, times=times,
                       feed_name=source['name'], credit_url=source['credit_url'], license=source['license'],
                       valid_from=min(dates) if dates else '', valid_until=max(ends) if ends else '')
+    _GTFS_CACHE.pop(source['id'], None)
     _GTFS_CACHE[source['id']] = {'identity':identity, 'feed':result}
+    while len(_GTFS_CACHE) > 2:
+        _GTFS_CACHE.pop(next(iter(_GTFS_CACHE)))
     return result
 
 
@@ -4748,7 +4972,9 @@ def get_gtfs_public_sources():
             'hoda_enabled': _gtfs_hoda_enabled(),
             'hoda_registration_url': _GTFS_HODA_REGISTER_URL,
             'sources': [public_source(src) for src in _GTFS_REMOTE_SOURCES]
-                       + [public_source(src, _gtfs_hoda_enabled()) for src in _GTFS_HODA_SOURCES],
+                       + [public_source(src, _gtfs_hoda_enabled()) for src in _GTFS_HODA_SOURCES]
+                       + [public_source(src, bool(os.getenv('ODPT_API_KEY', '').strip())
+                          or not src.get('odpt_required')) for src in _GTFS_ODPT_SOURCES],
             'note': ('HODA配布GTFSは利用前登録が必要です。登録後にRenderで '
                      'GTFS_HODA_REGISTERED=1 を設定してください。公開データでも最新運行状況とは限りません。') }
 
@@ -4760,7 +4986,7 @@ _GTFS_STATUS_TTL = 600
 
 @app.get('/api/traffic/bus/timetable/source-check/{source_id}')
 def check_gtfs_source(source_id: str):
-    sources = {src['id']: src for src in (*_GTFS_REMOTE_SOURCES, *_GTFS_HODA_SOURCES)}
+    sources = {src['id']: src for src in (*_GTFS_REMOTE_SOURCES, *_GTFS_HODA_SOURCES, *_GTFS_ODPT_SOURCES)}
     src = sources.get(source_id)
     if src is None:
         raise HTTPException(status_code=404, detail='GTFS提供元が見つかりません')
@@ -4895,15 +5121,35 @@ def gtfs_stop_candidates(latitude: float = Query(..., ge=-90, le=90),
                          longitude: float = Query(..., ge=-180, le=180),
                          name: str = Query('', max_length=120),
                          radius_m: int = Query(1000, ge=100, le=2000),
-                         day: Optional[date] = None):
-    sources = _gtfs_matching_editions(latitude, longitude)
+                         day: Optional[date] = None,
+                         operator: str = Query('', max_length=120)):
+    selected_day = day or datetime.now(_GTFSZoneInfo('Asia/Tokyo')).date()
+    sources = _gtfs_matching_editions(latitude, longitude, operator, selected_day)
     if not sources:
         return {'state': 'unavailable', 'candidates': [], 'sources': [], 'failed_sources': [],
                 'note': 'この地域に接続されたGTFS提供元がありません。公式時刻表をご確認ください。'}
     found, loaded, failed = [], [], []
-    selected_day = day or datetime.now(_GTFSZoneInfo('Asia/Tokyo')).date()
     target = _gtfs_stop_key(name)
-    for src in sources:
+    started_at = time.monotonic()
+    for idx, src in enumerate(sources):
+        if idx >= 1 and operator and any(
+            c['match'] == 'exact' and c['date_covered'] and c['has_timetable_records']
+            and c['distance_m'] <= 300
+            and (_gtfs_stop_key(operator) in _gtfs_stop_key(c['source'])
+                 or _gtfs_stop_key(c['source']) in _gtfs_stop_key(operator))
+            for c in found):
+            break
+        if idx >= 2 and time.monotonic() - started_at > 23:
+            break
+        # A strongly matching current-date stop should not require scanning
+        # every transit operator in a dense city before responding.
+        if idx >= 2 and any(c['match'] == 'exact' and c['date_covered']
+                           and c['has_timetable_records'] and c['distance_m'] <= 300
+                           for c in found):
+            break
+        # Bound upstream requests, including when unrelated providers time out.
+        if idx >= 7:
+            break
         try:
             with _GTFS_LOCK:
                 path = src.get('path') or _gtfs_download_remote(src)
@@ -4956,7 +5202,8 @@ def gtfs_selected_stop_timetable(latitude: float = Query(..., ge=-90, le=90),
     requested = day or datetime.now(tz).date()
     if abs((requested - datetime.now(tz).date()).days) > 30:
         raise HTTPException(status_code=400, detail='検索日は前後30日以内を指定してください')
-    source = next((s for s in _gtfs_matching_editions(latitude, longitude)
+    source = next((s for s in _gtfs_matching_editions(latitude, longitude,
+                                                       selected_day=requested)
                    if s['id'] == source_id), None)
     if source is None:
         raise HTTPException(status_code=404, detail='このエリアでは利用できないGTFS提供元です')
