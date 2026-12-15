@@ -4367,6 +4367,137 @@ _GTFS_REMOTE_SOURCES = (
 )
 
 
+# 2026-12 expansion: verified official Fujikyu GTFS download links and
+# published GTFS Data Repository current-feed URLs. Keep the exact provider
+# credit/license in responses; never substitute a timetable for missing data.
+# Availability is tested per-source after deploying to Render.
+_GTFS_REMOTE_SOURCES += (
+    # Yamanashi: Fujikyu's official GTFS-JP plus four local government feeds.
+    {
+        'id': 'yamanashi-fujikyu', 'name': '富士急バス',
+        'region': '山梨県・富士五湖／富士吉田／甲府／大月周辺',
+        'latitude': 35.4981, 'longitude': 138.7691, 'radius_km': 60,
+        'url': 'https://gtfs-jp.buskita.com/fjb/gtfs.zip',
+        'credit_url': 'https://bus.fujikyu.co.jp/rosen/gtfs/',
+        'license': '公式オープンデータ（提供元の利用条件を確認）',
+    },
+    {
+        'id': 'yamanashi-kai', 'name': '甲斐市民バス', 'region': '山梨県・甲斐市／竜王周辺',
+        'latitude': 35.6671, 'longitude': 138.5160, 'radius_km': 22,
+        'url': 'https://api.gtfs-data.jp/v2/organizations/kaicity/feeds/kaicitybus/files/feed.zip?rid=current',
+        'credit_url': 'https://gtfs-data.jp/search?target_feed=kaicity%2Akaicitybus',
+        'license': 'CC0 1.0',
+    },
+    {
+        'id': 'yamanashi-hokuto', 'name': '北杜市民バス', 'region': '山梨県・北杜市／長坂周辺',
+        'latitude': 35.8275, 'longitude': 138.3675, 'radius_km': 48,
+        'url': 'https://api.gtfs-data.jp/v2/organizations/yamanashi-hokutocity/feeds/hokuto-bus/files/feed.zip?rid=current',
+        'credit_url': 'https://gtfs-data.jp/search?target_feed=yamanashi-hokutocity%2Ahokuto-bus',
+        'license': 'CC BY 4.0',
+    },
+    {
+        'id': 'yamanashi-ichikawamisato', 'name': '市川三郷町コミュニティバス',
+        'region': '山梨県・市川三郷町周辺', 'latitude': 35.56, 'longitude': 138.51,
+        'radius_km': 20,
+        'url': 'https://api.gtfs-data.jp/v2/organizations/ichikawamisatotown/feeds/ichikawamisatobus/files/feed.zip?rid=current',
+        'credit_url': 'https://gtfs-data.jp/search?target_feed=ichikawamisatotown%2Aichikawamisatobus',
+        'license': 'CC BY 4.0',
+    },
+    {
+        'id': 'yamanashi-kosuge', 'name': '小菅村営バス',
+        'region': '山梨県・小菅村／大月市北東部周辺',
+        'latitude': 35.76, 'longitude': 138.94, 'radius_km': 22,
+        'url': 'https://api.gtfs-data.jp/v2/organizations/kosugevillage/feeds/kosugesoneibus/files/feed.zip?rid=current',
+        'credit_url': 'https://gtfs-data.jp/search?target_feed=kosugevillage%2Akosugesoneibus',
+        'license': 'CC0 1.0',
+    },
+    # Tokyo
+    {
+        'id': 'tokyo-fujiexpress', 'name': 'フジエクスプレス（港区ちぃばす）',
+        'region': '東京都・港区周辺', 'latitude': 35.656, 'longitude': 139.744,
+        'radius_km': 16,
+        'url': 'https://gtfs-jp.buskita.com/fxc/gtfs.zip',
+        'credit_url': 'https://bus.fujikyu.co.jp/rosen/gtfs/',
+        'license': '公式オープンデータ（提供元の利用条件を確認）',
+    },
+    {
+        'id': 'tokyo-akishima', 'name': '昭島市Aバス',
+        'region': '東京都・昭島市周辺', 'latitude': 35.708, 'longitude': 139.355,
+        'radius_km': 15,
+        'url': 'https://api.gtfs-data.jp/v2/organizations/akishimacity/feeds/Abus/files/feed.zip?rid=current',
+        'credit_url': 'https://gtfs-data.jp/search?target_feed=akishimacity%2AAbus',
+        'license': 'CC0 1.0',
+    },
+    # Kanagawa
+    {
+        'id': 'kanagawa-fujikyu-shonan', 'name': '富士急モビリティ湘南',
+        'region': '神奈川県・小田原／西湘周辺',
+        'latitude': 35.285, 'longitude': 139.15, 'radius_km': 32,
+        'url': 'https://gtfs-jp.buskita.com/fmo_shonan/gtfs.zip',
+        'credit_url': 'https://bus.fujikyu.co.jp/rosen/gtfs/',
+        'license': '公式オープンデータ（提供元の利用条件を確認）',
+    },
+    {
+        'id': 'kanagawa-chigasaki', 'name': '茅ヶ崎市コミュニティバスえぼし号',
+        'region': '神奈川県・茅ヶ崎市周辺', 'latitude': 35.33,
+        'longitude': 139.405, 'radius_km': 20,
+        'url': 'https://api.gtfs-data.jp/v2/organizations/chigasakicity/feeds/eboshigou/files/feed.zip?rid=current',
+        'credit_url': 'https://gtfs-data.jp/search?target_feed=chigasakicity%2Aeboshigou',
+        'license': 'CC BY 4.0',
+    },
+    # Saitama
+    {
+        'id': 'saitama-minuma', 'name': 'さいたま市見沼区コミュニティバス',
+        'region': '埼玉県・さいたま市見沼区周辺',
+        'latitude': 35.94, 'longitude': 139.657, 'radius_km': 18,
+        'url': 'https://api.gtfs-data.jp/v2/organizations/saitamacity/feeds/minumakucommunitybus/files/feed.zip?rid=current',
+        'credit_url': 'https://gtfs-data.jp/search?target_feed=saitamacity%2Aminumakucommunitybus',
+        'license': 'CC BY 4.0',
+    },
+    {
+        'id': 'saitama-kumagaya', 'name': '熊谷市ゆうゆうバス',
+        'region': '埼玉県・熊谷市周辺', 'latitude': 36.148,
+        'longitude': 139.388, 'radius_km': 30,
+        'url': 'https://api.gtfs-data.jp/v2/organizations/kumagayacity/feeds/yuuyuubus/files/feed.zip?rid=current',
+        'credit_url': 'https://gtfs-data.jp/search?target_feed=kumagayacity%2Ayuuyuubus',
+        'license': 'CC BY 4.0',
+    },
+    {
+        'id': 'saitama-miyoshi', 'name': '三芳町みよしバス',
+        'region': '埼玉県・三芳町周辺', 'latitude': 35.829,
+        'longitude': 139.521, 'radius_km': 16,
+        'url': 'https://api.gtfs-data.jp/v2/organizations/miyoshitown/feeds/miyo-bus/files/feed.zip?rid=current',
+        'credit_url': 'https://gtfs-data.jp/search?target_feed=miyoshitown%2Amiyo-bus',
+        'license': 'CC0 1.0',
+    },
+    # Chiba
+    {
+        'id': 'chiba-keisei-west', 'name': '京成バス千葉ウエスト（塩浜営業所）',
+        'region': '千葉県・市川／浦安周辺',
+        'latitude': 35.68, 'longitude': 139.925, 'radius_km': 26,
+        'url': 'https://api.gtfs-data.jp/v2/organizations/keisei-transitbus/feeds/keiseitransitbus/files/feed.zip?rid=current',
+        'credit_url': 'https://gtfs-data.jp/search?target_feed=keisei-transitbus%2Akeiseitransitbus',
+        'license': 'CC BY 4.0',
+    },
+    {
+        'id': 'chiba-nagareyama', 'name': '流山ぐりーんバス',
+        'region': '千葉県・流山市周辺', 'latitude': 35.872,
+        'longitude': 139.925, 'radius_km': 20,
+        'url': 'https://api.gtfs-data.jp/v2/organizations/nagareyamacity/feeds/nagareyamagreenbus/files/feed.zip?rid=current',
+        'credit_url': 'https://gtfs-data.jp/search?target_feed=nagareyamacity%2Anagareyamagreenbus',
+        'license': 'CC BY 4.0',
+    },
+    {
+        'id': 'chiba-narita', 'name': '成田市コミュニティバス',
+        'region': '千葉県・成田市周辺', 'latitude': 35.78,
+        'longitude': 140.32, 'radius_km': 30,
+        'url': 'https://api.gtfs-data.jp/v2/organizations/naritacity/feeds/narita-community-bus/files/feed.zip?rid=current',
+        'credit_url': 'https://gtfs-data.jp/search?target_feed=naritacity%2Anarita-community-bus',
+        'license': 'CC BY 4.0',
+    },
+)
+
+
 # Hokkaido Open Data Platform (HODA): requires the provider's usage-purpose
 # registration before use. Do not fetch these feeds until the operator has
 # completed that registration and explicitly enabled them in Render.
