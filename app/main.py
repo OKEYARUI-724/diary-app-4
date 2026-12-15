@@ -3813,7 +3813,11 @@ def get_traffic_bus_nearby(latitude: float = Query(..., ge=24, le=46),
                            longitude: float = Query(..., ge=122, le=154),
                            radius_m: int = Query(2200, ge=1000, le=8000)):
     # Scope to Japan and small bounded areas. No API keys or personal data are stored.
-    qlat, qlon = round(latitude, 2), round(longitude, 2)
+    # A small zoomed-in circle must not drift ~0.5 km from the map center.
+    # Round to ~100m for <=2.2km, and coarser ~1km for wider searches.
+    precision = 3 if radius_m <= 2200 else 2
+    qlat, qlon = round(latitude, precision), round(longitude, precision)
+    coord_format = f'.{precision}f'
     key = (qlat, qlon, radius_m)
     now = time.monotonic()
     with _bus_cache_lock:
@@ -3831,15 +3835,15 @@ def get_traffic_bus_nearby(latitude: float = Query(..., ge=24, le=46),
         # Query the detailed stop/route data once. If the primary service fails,
         # use a less expensive stops-only query on a separate regional provider.
         stop_query = (f'[out:json][timeout:16];('
-                      f'node(around:{radius_m},{qlat:.2f},{qlon:.2f})["highway"="bus_stop"];'
-                      f'node(around:{radius_m},{qlat:.2f},{qlon:.2f})["public_transport"="platform"]["bus"="yes"];'
-                      f'way(around:{radius_m},{qlat:.2f},{qlon:.2f})["public_transport"="platform"]["bus"="yes"];'
+                      f'node(around:{radius_m},{qlat:{coord_format}},{qlon:{coord_format}})["highway"="bus_stop"];'
+                      f'node(around:{radius_m},{qlat:{coord_format}},{qlon:{coord_format}})["public_transport"="platform"]["bus"="yes"];'
+                      f'way(around:{radius_m},{qlat:{coord_format}},{qlon:{coord_format}})["public_transport"="platform"]["bus"="yes"];'
                       f');out center 1300;')
         route_query = (f'[out:json][timeout:16];('
-                       f'node(around:{radius_m},{qlat:.2f},{qlon:.2f})["highway"="bus_stop"];'
-                       f'node(around:{radius_m},{qlat:.2f},{qlon:.2f})["public_transport"="platform"]["bus"="yes"];'
-                       f'way(around:{radius_m},{qlat:.2f},{qlon:.2f})["public_transport"="platform"]["bus"="yes"];'
-                       f'relation(around:{radius_m},{qlat:.2f},{qlon:.2f})["route"="bus"];'
+                       f'node(around:{radius_m},{qlat:{coord_format}},{qlon:{coord_format}})["highway"="bus_stop"];'
+                       f'node(around:{radius_m},{qlat:{coord_format}},{qlon:{coord_format}})["public_transport"="platform"]["bus"="yes"];'
+                       f'way(around:{radius_m},{qlat:{coord_format}},{qlon:{coord_format}})["public_transport"="platform"]["bus"="yes"];'
+                       f'relation(around:{radius_m},{qlat:{coord_format}},{qlon:{coord_format}})["route"="bus"];'
                        f');out center 1300;')
         last_problem = ''
         did_query = False

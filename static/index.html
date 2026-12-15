@@ -15898,23 +15898,41 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     if (busMoveAutoTimer !== null) clearTimeout(busMoveAutoTimer);
     busMoveAutoTimer = null;
   }
+  // Zooming in within a previously downloaded circle must not discard markers.
+  // If a broad response was truncated AND the new viewport has no markers, we
+  // allow a finer search to recover stops omitted by the broad result limit.
+  function busViewportCoveredByLoadedStops() {
+    if (!busMap || !busLoaded || !busSearchedCenter || !busSearchedRadius) return false;
+    const bounds = busMap.getBounds();
+    const center = L.latLng(busSearchedCenter);
+    const safeRadius = Math.max(0, busSearchedRadius - 120);
+    if (!safeRadius) return false;
+    const corners = [bounds.getNorthWest(), bounds.getNorthEast(),
+                     bounds.getSouthWest(), bounds.getSouthEast()];
+    if (!corners.every(point => busMap.distance(center, point) <= safeRadius)) return false;
+    if (busPartial && !busStops.some(stop => bounds.contains([stop.lat, stop.lon]))) return false;
+    return true;
+  }
   function scheduleBusMoveAutoSearch() {
     cancelBusMoveAutoSearch();
     if (!$('trafficBusAutoSearch')?.checked || !isOpen() || mode !== 'bus' || !busMap) return;
     const center = busMap.getCenter();
     const radius = busSelectedRadius();
     if (center.lat < 24 || center.lat > 46 || center.lng < 122 || center.lng > 154) return;
+    // A zoom-in is a camera operation, not a reason to erase or refetch stops.
+    if (busViewportCoveredByLoadedStops()) return;
     if (busSearchedCenter && busLoaded &&
         busMap.distance(center, busSearchedCenter) < 250 &&
         Math.abs(radius - busSearchedRadius) < Math.max(300, busSearchedRadius * .15)) return;
-    busMsg('移動先のバス停を自動検索します…');
+    busMsg('地図の移動先を検索しています。取得済みのピンは保持します…');
     busMoveAutoTimer = setTimeout(() => {
       busMoveAutoTimer = null;
       if (!isOpen() || mode !== 'bus' || !$('trafficBusAutoSearch')?.checked || !busMap) return;
-      // Abort the old in-flight response before requesting the new viewport.
-      resetBusAreaResults('移動先のバス停を取得しています…');
+      if (busViewportCoveredByLoadedStops()) return;
+      // Keep the previous result visible while a new Overpass request is pending.
+      // An empty rate-limit/error response must never erase existing markers.
       void loadBus();
-    }, 900);
+    }, 950);
   }
   let busRoutesLoading = false, busRoutesState = 'idle', busRoutesRequestId = 0, busRoutesController = null;
   let busAirportRoutes = [], busAirportLoaded = false;
@@ -15944,7 +15962,15 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
   function updateBusRadiusLabel() {
     const radius = busSelectedRadius();
     const label = $('trafficBusRadiusLabel');
-    if (label) label.textContent = `検索範囲 約${(radius/1000).toFixed(1)}km${$('trafficBusRadius')?.value==='auto' && radius>=8000?'（上限）':''}`;
+    if (!label) return;
+    let text = `検索範囲 約${(radius/1000).toFixed(1)}km${$('trafficBusRadius')?.value==='auto' && radius>=8000?'（上限）':''}`;
+    // Show why a close-up is empty instead of silently hiding the orange dots.
+    if (busMap && busLoaded) {
+      const bounds = busMap.getBounds();
+      const visible = busStops.filter(stop => bounds.contains([stop.lat, stop.lon])).length;
+      text += ` ／ 地図内 ${visible}地点`;
+    }
+    label.textContent = text;
   }
   const busStopLabel = item => item.operator ? `${item.operator} ／ ${item.route_ref || '系統未登録'}` : (item.route_ref || '事業者・系統未登録');
 
@@ -16995,6 +17021,8 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     const center = Array.isArray(explicitAreaCenter)
       ? L.latLng(explicitAreaCenter[0], explicitAreaCenter[1]) : busMap.getCenter();
     const requestedRadius = busSelectedRadius();
+    const refiningKnownArea = Boolean(busLoaded && busSearchedCenter &&
+      busMap.distance(center, busSearchedCenter) + requestedRadius <= busSearchedRadius + 100);
     if (center.lat < 24 || center.lat > 46 || center.lng < 122 || center.lng > 154) {
       busMsg('現在の検索対象は日本国内です。日本のエリアに移動してください。');
       return;
@@ -17018,28 +17046,73 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     busMsg('OpenStreetMapからバス停・路線の登録情報を取得しています…');
     $('trafficUpdated').textContent = 'バスの地図データを取得中…';
     try {
-      // Only send approximate coordinates; precise GPS is not needed for an area search.
-      const approxLat = Math.round(center.lat * 100) / 100;
-      const approxLon = Math.round(center.lng * 100) / 100;
+      // Map close-ups need roughly 100m accuracy. Still avoid exact GPS coords;
+      // broader queries use coarser positions to conserve shared API/cache quota.
+      const scale = requestedRadius <= 2200 ? 1000 : 100;
+      const approxLat = Math.round(center.lat * scale) / scale;
+      const approxLon = Math.round(center.lng * scale) / scale;
       const url = '/api/traffic/bus/nearby?latitude=' + encodeURIComponent(approxLat) +
         '&longitude=' + encodeURIComponent(approxLon) + '&radius_m=' + encodeURIComponent(requestedRadius);
       const response = await fetch(url, {signal: busController.signal, cache: 'no-store'});
       if (!response.ok) throw new Error('HTTP ' + response.status);
       const result = await response.json();
       if (seq !== busRequestId) return;
-      busState = result.state || 'error';
-      busStops = Array.isArray(result.stops) ? result.stops : [];
-      busRoutes = Array.isArray(result.routes) ? result.routes : [];
+      const incomingState = result.state || 'error';
+      // Overpass can be rate-limited after several zooms. Keep the old pins
+      // instead of replacing them with an empty limited/error payload.
+      if (incomingState !== 'ready' && !(incomingState === 'stale' && result.updated_at)) {
+        if (busLoaded) {
+          busMsg(`${result.note || 'バス停の再取得ができませんでした。'} 取得済みのピンは保持しています。`);
+          updateBusRadiusLabel();
+          return;
+        }
+        busState = incomingState;
+        busMsg(result.note || 'バス停の地図データを取得できませんでした。');
+        renderBusList();
+        return;
+      }
+      // An apparently empty close-up inside a previously covered circle does
+      // not invalidate the known OSM positions from that wider area.
+      if (busLoaded && busStops.length && !(result.stops || []).length &&
+          busSearchedCenter && busMap.distance(center, busSearchedCenter) + requestedRadius <= busSearchedRadius + 100) {
+        busMsg('この拡大範囲には新しい登録バス停が見つかりませんでした。取得済みのピンは保持しています。');
+        updateBusRadiusLabel();
+        return;
+      }
+      const previousStopId = busSelectedId;
+      busState = incomingState;
+      const freshStops = Array.isArray(result.stops) ? result.stops : [];
+      const freshRoutes = Array.isArray(result.routes) ? result.routes : [];
+      if (refiningKnownArea) {
+        // A finer query supplements the earlier wide-area map. Never shrink the
+        // saved marker set merely because the user zoomed in for more detail.
+        const uniqueStops = new Map(busStops.map(stop => [stop.id, stop]));
+        for (const stop of freshStops) uniqueStops.set(stop.id, stop);
+        busStops = [...uniqueStops.values()];
+        const uniqueRoutes = new Map(busRoutes.map(route => [route.id, route]));
+        for (const route of freshRoutes) uniqueRoutes.set(route.id, route);
+        busRoutes = [...uniqueRoutes.values()];
+      } else {
+        busStops = freshStops;
+        busRoutes = freshRoutes;
+      }
+      // Group/list distances are always relative to the currently viewed map.
+      busStops.forEach(stop => {
+        stop.distance_m = Math.round(busMap.distance([stop.lat, stop.lon], center));
+      });
       busAirportLoaded = false;
       busAirportRoutes = [];
       busRoutesState = busRoutes.length ? 'ready' : 'idle';
       busUpdated = result.updated_at || null;
-      busSearchedCenter = result.center && Number.isFinite(result.center.lat) && Number.isFinite(result.center.lon)
-        ? [result.center.lat, result.center.lon] : [center.lat, center.lng];
-      busPartial = Boolean(result.partial);
-      busSearchedRadius = Number(result.radius_m || requestedRadius);
+      if (!refiningKnownArea) {
+        busSearchedCenter = result.center && Number.isFinite(result.center.lat) && Number.isFinite(result.center.lon)
+          ? [result.center.lat, result.center.lon] : [center.lat, center.lng];
+        busSearchedRadius = Number(result.radius_m || requestedRadius);
+      }
+      busPartial = (refiningKnownArea && busPartial) || Boolean(result.partial);
       busLoaded = busState === 'ready' || (busState === 'stale' && !!busUpdated);
-      busSelectedId = null;
+      // Retain the highlighted stop when it is present in the refreshed data.
+      busSelectedId = busStops.some(stop => stop.id === previousStopId) ? previousStopId : null;
       busSelectedGroup = null;
       buildBusStopGroups();
       updateBusGoogleDirections();
@@ -17047,6 +17120,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
         'バス停または路線を選ぶと、ここに詳細を表示します。'));
       drawBusMap();
       renderBusList();
+      updateBusRadiusLabel();
       const areaStatus = $('trafficBusAreaStatus');
       if (areaStatus) areaStatus.textContent = `${$('trafficBusArea').selectedOptions[0]?.textContent?.trim() || '選択範囲'}：バス停${busStops.length}件を表示しました。`;
       document.dispatchEvent(new CustomEvent('withlog:bus-area-search-finished', {
@@ -17067,7 +17141,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     } catch (err) {
       if (seq !== busRequestId || err.name === 'AbortError') return;
       busState = busLoaded ? 'stale' : 'error';
-      busMsg(busLoaded ? '前回取得した地図を表示しています。通信を確認してください。' :
+      busMsg(busLoaded ? '更新に失敗したため取得済みのバス停ピンを保持しています。通信を確認してください。' :
         'ネットワークエラーでバス停を取得できませんでした。再検索してください。');
       renderBusList();
       document.dispatchEvent(new CustomEvent('withlog:bus-area-search-finished', {
