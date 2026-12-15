@@ -6982,6 +6982,23 @@ html body #appView #withlogFeedTabBar #tabMemoryMap:focus-visible {
 
 </style>
 
+
+<style id="withlog-bus-last-mile-ui">
+#trafficPage .traffic-gtfs-directions[hidden]{display:none!important}
+#trafficPage .traffic-gtfs-directions{margin:14px 0 12px;padding:13px;background:#33241f;border:1px solid #79523b;border-radius:14px}
+#trafficPage .traffic-gtfs-direction-title{margin:0 0 9px;font-size:12px;font-weight:900;color:#ffe6cf}
+#trafficPage .traffic-gtfs-direction-grid{display:flex;flex-wrap:wrap;align-items:end;gap:10px}
+#trafficPage .traffic-gtfs-direction-label{display:grid;gap:5px;flex:1 1 155px;min-width:0;font-size:11px;color:#efd6c3}
+#trafficPage .traffic-gtfs-direction-select{width:100%;min-width:0;max-width:100%;padding:10px 11px;border-radius:10px!important;border:1px solid #966441!important;background:#4b352b!important;color:#fff6ed!important;font-size:12px}
+#trafficPage .traffic-gtfs-direction-clear{padding:10px 12px;min-height:40px;border-radius:10px!important;background:#5b4031!important;border:1px solid #856146!important;color:#f9e5d6!important;font-size:11px;font-weight:800}
+#trafficPage .traffic-gtfs-direction-clear:disabled{opacity:.45}
+#trafficPage .traffic-gtfs-direction-count{font-size:12px;color:#e9c5a7;margin:12px 0 5px}
+#trafficPage .traffic-bus-next-title{font-size:23px;line-height:1.4;color:#ffd0a0}
+#trafficPage .traffic-bus-next-detail{display:block;font-size:12px;line-height:1.65;color:#f6e0ce}
+#trafficPage .traffic-bus-upcoming{line-height:1.7;overflow-wrap:anywhere}
+#trafficPage .traffic-bus-timetable-row{align-items:center}
+@media(max-width:530px){#trafficPage .traffic-gtfs-direction-grid{display:grid;grid-template-columns:minmax(0,1fr)}#trafficPage .traffic-gtfs-direction-label{width:100%}}
+</style>
 <style id="withlog-tokyo-airport-schedule-style">
 #trafficPage .traffic-airport-schedule{margin:16px 0;padding:16px;border:1px solid #775039;border-radius:18px;background:#291f1b;color:#f5dfcf}
 #trafficPage .traffic-airport-schedule-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
@@ -16311,14 +16328,17 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     const quickStatus = node('div','traffic-bus-auto-status','次のバスを検索しています…');
     quickStatus.setAttribute('aria-live','polite');
     const output = node('div','traffic-bus-timetable-output');
+    const filterHost = node('div','traffic-gtfs-directions');
+    filterHost.hidden = true;
     const mapHost = node('div','traffic-gtfs-candidate-map');
     controls.append(day,radius,find);
     const official = node('a','traffic-bus-detail-link','公式時刻表を検索 ↗');
     official.href = 'https://www.google.com/search?q='+encodeURIComponent([stop.name,stop.operator,'バス停 公式 時刻表'].filter(Boolean).join(' '));
     official.target='_blank';official.rel='noopener noreferrer';
-    section.append(heading,description,quickStatus,output,controls,candidateHost,mapHost,official);
+    section.append(heading,description,quickStatus,filterHost,output,controls,candidateHost,mapHost,official);
     host.append(section);
     let chosen=null,controller=null,serial=0,timer=null,candidateMap=null,candidatePins=[];
+    let selectedDestination='', selectedRoute='', followToday=true;
     const cancel=()=>{serial++;controller?.abort();controller=null;if(timer!==null){clearInterval(timer);timer=null;}};
     const requestJson=async (path,params,token)=>{
       const response=await fetch(path+'?'+new URLSearchParams(params),{signal:controller.signal,cache:'no-store'});
@@ -16328,59 +16348,149 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       return data;
     };
     const showTimetable = async () => {
-      if (!chosen)return;
-      cancel();const token=serial;controller=new AbortController();
-      quickStatus.textContent='次の発車予定を読み込んでいます…';
-      output.textContent='選択したGTFS停留所の時刻表を取得しています…';
+      if (!chosen || !section.isConnected) return;
+      cancel();
+      const token=serial;
+      controller=new AbortController();
+      quickStatus.textContent='行先と発車時刻を確認中です…';
+      output.textContent='時刻表を取得しています…';
+      const params={latitude:stop.lat,longitude:stop.lon,source_id:chosen.source_id,
+        stop_id:chosen.stop_id,day:day.value};
+      if(selectedDestination) params.destination=selectedDestination;
+      if(selectedRoute) params.route=selectedRoute;
       try {
-        const data=await requestJson('/api/traffic/bus/gtfs/stop-timetable',{
-          latitude:stop.lat,longitude:stop.lon,source_id:chosen.source_id,stop_id:chosen.stop_id,day:day.value},token);
+        const data=await requestJson('/api/traffic/bus/gtfs/stop-timetable',params,token);
         if(!data)return;
         output.replaceChildren();
-        quickStatus.textContent = data.state === 'ready' ? `時刻表を取得しました：${data.stop_name||chosen.name}（${data.source||chosen.source}）` : '指定日の時刻表を確認できませんでした。';
-        output.append(node('p','',`${data.source||chosen.source} ／ ${data.stop_name||chosen.name} ／ ${data.date||day.value}`));
-        if(data.state!=='ready'){
+        filterHost.replaceChildren();
+        filterHost.hidden=true;
+        quickStatus.textContent = (data.state==='ready'||data.state==='no_service')
+          ? `${data.stop_name||chosen.name} — ${data.source||chosen.source} の発車予定`
+          : '指定日の時刻表を確認できませんでした。';
+        output.append(node('p','',`${data.source||chosen.source} / ${data.stop_name||chosen.name} / ${data.date||day.value}`));
+        if(data.state!=='ready'&&data.state!=='no_service'){
           output.append(node('p','traffic-gtfs-match-warning',data.note||'時刻表が見つかりませんでした。'));
           if(data.state==='out_of_range'){
             output.append(node('p','',`データ有効期間：${data.valid_from||'不明'} ～ ${data.valid_until||'不明'}`));
             if(data.suggested_date){
-              const next=node('button','traffic-bus-timetable-button',`利用可能な日付（${data.suggested_date}）で確認`);
-              next.type='button';next.addEventListener('click',()=>{day.value=data.suggested_date;void search();});
-              output.append(next);
+              const b=node('button','traffic-bus-timetable-button',`利用可能な日付（${data.suggested_date}）で確認`);
+              b.type='button';b.addEventListener('click',()=>{followToday=false;day.value=data.suggested_date;void search();});
+              output.append(b);
             }
           }
         }else{
-          if(data.date===fmt(new Date()) && !data.next_departure?.departure_at){
-            output.append(node('div','traffic-bus-next','本日の発車予定はすべて終了しています。明日以降の便は日付を変更して確認してください。'));
-          }
-          if(data.next_departure?.departure_at && data.date===fmt(new Date())){
-            const card=node('div','traffic-bus-next');const title=node('strong');
-            card.append(node('span','traffic-bus-next-label','NEXT BUS / 次のバス'),title,node('small','',`${data.next_departure.time}発 ／ ${data.next_departure.route} ／ ${data.next_departure.destination}`));
-            if(Array.isArray(data.upcoming_departures) && data.upcoming_departures.length>1){
-              const soon=node('div','traffic-bus-upcoming','その次：'+data.upcoming_departures.slice(1,3).map(d=>`${d.time} ${d.route} ${d.destination}`).join(' ／ '));
-              card.append(soon);
+          // Options are calculated from the whole active timetable, not just
+          // the first page of rows. Every filter is applied on the server.
+          const destinations=Array.isArray(data.destination_options)?data.destination_options:[];
+          const routes=Array.isArray(data.route_options)?data.route_options:[];
+          if(destinations.length||routes.length){
+            const filters=node('div','traffic-gtfs-direction-grid');
+            const label=node('p','traffic-gtfs-direction-title','行先・系統で絞り込み');
+            const destLabel=node('label','traffic-gtfs-direction-label','行先・方面');
+            const destSelect=node('select','traffic-gtfs-direction-select');
+            destSelect.setAttribute('aria-label','行先・方面');
+            const allDest=document.createElement('option');allDest.value='';allDest.textContent='すべての行先';destSelect.append(allDest);
+            for(const dest of destinations){
+              const o=document.createElement('option');o.value=String(dest);o.textContent=String(dest);destSelect.append(o);
             }
+            if(!destinations.includes(selectedDestination))selectedDestination='';
+            destSelect.value=selectedDestination;
+            const routeLabel=node('label','traffic-gtfs-direction-label','系統');
+            const routeSelect=node('select','traffic-gtfs-direction-select');
+            routeSelect.setAttribute('aria-label','系統');
+            const allRoute=document.createElement('option');allRoute.value='';allRoute.textContent='すべての系統';routeSelect.append(allRoute);
+            for(const value of routes){
+              const o=document.createElement('option');o.value=String(value);o.textContent=String(value);routeSelect.append(o);
+            }
+            if(!routes.includes(selectedRoute))selectedRoute='';
+            routeSelect.value=selectedRoute;
+            const clear=node('button','traffic-gtfs-direction-clear','絞り込みを解除');clear.type='button';
+            clear.disabled=!selectedRoute&&!selectedDestination;
+            destSelect.addEventListener('change',()=>{selectedDestination=destSelect.value;void showTimetable();});
+            routeSelect.addEventListener('change',()=>{selectedRoute=routeSelect.value;void showTimetable();});
+            clear.addEventListener('click',()=>{selectedRoute='';selectedDestination='';void showTimetable();});
+            destLabel.append(destSelect);routeLabel.append(routeSelect);
+            filters.append(destLabel,routeLabel,clear);
+            filterHost.append(label,filters);
+            filterHost.hidden=false;
+          }
+          const rows=Array.isArray(data.departures)?data.departures:[];
+          output.append(node('p','traffic-gtfs-direction-count',`${data.total_departures||0}件の発車予定${data.truncated?'（一覧は上限まで）':''}`));
+          if(data.state==='no_service'){
+            output.append(node('p','traffic-gtfs-match-warning',
+              'この日付と行先・系統の条件では発車予定がありません。運休とは限りません。'));
+          }else{
+            const card=node('div','traffic-bus-next');
+            const title=node('strong','traffic-bus-next-title');
+            const detail=node('small','traffic-bus-next-detail');
+            const more=node('div','traffic-bus-upcoming');
+            const label=node('span','traffic-bus-next-label','NEXT BUS / 次の発車予定');
+            card.append(label,title,detail,more);
             output.append(card);
+            // Include the server-calculated upcoming rows in case the day's
+            // full timetable was capped for a very busy stop.
+            const allCandidates=[...rows,...(Array.isArray(data.upcoming_departures)?data.upcoming_departures:[])];
+            const unique=new Map();
+            for(const item of allCandidates){
+              const stamp=Number.isFinite(Date.parse(item.departure_at||''))
+                ? Date.parse(item.departure_at)
+                : Date.parse(`${data.date}T00:00:00+09:00`)+
+                  (Number(item.time?.split(':')[0])*60+Number(item.time?.split(':')[1]))*60000;
+              if(!Number.isFinite(stamp))continue;
+              const key=[stamp,item.route,item.destination,item.operator].join('|');
+              if(!unique.has(key))unique.set(key,{...item,stamp});
+            }
+            const ordered=[...unique.values()].sort((a,b)=>a.stamp-b.stamp);
+            let refreshedAt=Date.now();
             const update=()=>{
-              if(!card.isConnected){clearInterval(timer);timer=null;return;}
-              const m=Math.ceil((Date.parse(data.next_departure.departure_at)-Date.now())/60000);
-              title.textContent=m>0?`あと${m}分`:m===0?'まもなく発車予定':'発車予定時刻を過ぎました。再取得してください。';
+              if(!card.isConnected || token!==serial){if(timer!==null){clearInterval(timer);timer=null;}return;}
+              const today=fmt(new Date());
+              if(followToday&&day.value!==today){day.value=today;void search();return;}
+              const isToday=data.date===today;
+              const future=data.date>today;
+              const upcoming=isToday?ordered.filter(r=>r.stamp>Date.now()):future?ordered:[];
+              const first=upcoming[0];
+              if(first){
+                const left=Math.max(0,Math.ceil((first.stamp-Date.now())/60000));
+                title.textContent=isToday?`あと${left}分  ／  ${first.time}発`:`${first.time}発  （選択日の最初の便）`;
+                detail.textContent=`${first.route||'系統未登録'} ／ ${first.destination||'行先未登録'}`;
+                const next=upcoming.slice(1,4);
+                more.textContent=next.length?'その次：'+next.map(x=>`${x.time} ${x.route} / ${x.destination}`).join('  ｜  '):'その次の便は現在のデータにありません。';
+              }else{
+                title.textContent=isToday?'本日の発車予定は終了':'この日の発車予定';
+                detail.textContent=isToday?'別の行先を選ぶか日付を変更してください。':'時刻表の一覧をご確認ください。';
+                more.textContent='';
+              }
+              if(data.truncated&&isToday&&!upcoming.length&&Date.now()-refreshedAt>=120000){
+                refreshedAt=Date.now();void showTimetable();
+              }
             };
-            update();timer=setInterval(update,60000);
+            update();timer=setInterval(update,15000);
+            const table=node('div','traffic-bus-timetable-list');
+            for(const d of rows){
+              const row=node('div','traffic-bus-timetable-row');
+              row.append(node('strong','',d.time),node('span','',`${d.route} ／ ${d.destination} ／ ${d.operator}`));
+              table.append(row);
+            }
+            output.append(table,node('p','traffic-gtfs-match-note',
+              '時刻はGTFSの予定値です。遅延・運休は反映しません。'));
           }
-          output.append(node('p','',`${data.total_departures||data.departures.length}件の予定発車時刻`));
-          const table=node('div','traffic-bus-timetable-list');
-          for(const d of data.departures||[]){
-            const row=node('div','traffic-bus-timetable-row');
-            row.append(node('strong','',d.time),node('span','',`${d.route} ／ ${d.destination} ／ ${d.operator}`));table.append(row);
-          }
-          output.append(table,node('p','',data.note||''));
         }
-        if(data.credit_url){const a=node('a','traffic-bus-gtfs-credit',`${data.source} ／ ${data.license} ／ データ提供元 ↗`);a.href=data.credit_url;a.target='_blank';a.rel='noopener noreferrer';output.append(a);}
-      }catch(e){if(e.name!=='AbortError' && token===serial){quickStatus.textContent='取得エラー';output.textContent='GTFS時刻表の取得に失敗しました。接続状態をご確認ください。';}}
+        if(data.credit_url){
+          const a=node('a','traffic-bus-gtfs-credit',`${data.source} / ${data.license} / データ提供元 ↗`);
+          a.href=data.credit_url;a.target='_blank';a.rel='noopener noreferrer';output.append(a);
+        }
+      }catch(e){
+        if(e.name!=='AbortError'&&token===serial){
+          quickStatus.textContent='取得エラー';
+          output.textContent='GTFS時刻表の取得に失敗しました。接続状態を確認してください。';
+        }
+      }
     };
     const search = async () => {
-      cancel();chosen=null;const token=serial;controller=new AbortController();
+      cancel();chosen=null;selectedDestination='';selectedRoute='';
+      filterHost.hidden=true;filterHost.replaceChildren();
+      const token=serial;controller=new AbortController();
       if(candidateMap){candidateMap.remove();candidateMap=null;candidatePins=[];}
       mapHost.replaceChildren();
       quickStatus.textContent='このバス停から乗れる次の便を探しています…';
@@ -16409,7 +16519,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
           if(futureDates.length){
             const x=futureDates[0];const iso=`${x.slice(0,4)}-${x.slice(4,6)}-${x.slice(6,8)}`;
             const b=node('button','traffic-bus-timetable-button',`次の収録開始日 ${iso} で検索`);
-            b.type='button';b.addEventListener('click',()=>{day.value=iso;void search();});
+            b.type='button';b.addEventListener('click',()=>{followToday=false;day.value=iso;void search();});
             candidateHost.append(b);
           }
         }
@@ -16428,8 +16538,8 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
             candidatePins[Number(select.value)]?.openPopup();
           }
         };
-        select.addEventListener('change',()=>{choose();quickStatus.textContent='乗り場を変更しました。時刻表を取得します。';void showTimetable();});
-        open.addEventListener('click',()=>{choose();void showTimetable();});
+        select.addEventListener('change',()=>{selectedDestination='';selectedRoute='';choose();quickStatus.textContent='乗り場を変更しました。時刻表を取得します。';void showTimetable();});
+        open.addEventListener('click',()=>{selectedDestination='';selectedRoute='';choose();void showTimetable();});
         // The positions are GTFS stop positions, not a guessed bus-driving route.
         if(window.L && choices.some(c=>Number.isFinite(Number(c.latitude)) && Number.isFinite(Number(c.longitude)))){
           mapHost.style.display='block';
@@ -16443,7 +16553,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
             if(!Number.isFinite(lat)||!Number.isFinite(lon))continue;
             const pin=L.circleMarker([lat,lon],{radius:7,color:c.date_covered?'#D8894D':'#8B8890',weight:2,fillOpacity:.85}).addTo(candidateMap);
             pin.bindPopup(`${c.name.replace(/[&<>\"]/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[x]))} / ${c.source.replace(/[&<>\"]/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[x]))}`);
-            pin.on('click',()=>{select.value=String(i);chosen=c;quickStatus.textContent='地図で乗り場を選択しました。時刻表を取得します。';void showTimetable();});
+            pin.on('click',()=>{selectedDestination='';selectedRoute='';select.value=String(i);chosen=c;quickStatus.textContent='地図で乗り場を選択しました。時刻表を取得します。';void showTimetable();});
             candidatePins[i]=pin;bounds.push([lat,lon]);
           }
           if(bounds.length)candidateMap.fitBounds(bounds,{padding:[22,22],maxZoom:15});
@@ -16475,7 +16585,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     };
     find.addEventListener('click',()=>void search());
     radius.addEventListener('change',()=>void search());
-    day.addEventListener('change',()=>void search());
+    day.addEventListener('change',()=>{followToday=day.value===fmt(new Date());void search();});
     void search();
   }
   function showBusDetail(item, type = 'stop') {
@@ -17120,6 +17230,14 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
 @media(max-width:560px){#trafficPage .odpt-route-map{height:270px}}
 
 </style>
+
+<style id="withlog-bus-odpt-direction-final">
+#trafficPage .odpt-bus-next strong{display:block;font-size:16px;color:#ffdbb0}
+#trafficPage .odpt-bus-next p{margin:5px 0 0;font-size:11px;line-height:1.65;color:#f3d3b6}
+#trafficPage .odpt-bus-next .odpt-bus-next-later{border-top:1px solid #785139;padding-top:8px}
+#trafficPage .odpt-bus-controls label{font-size:11px;font-weight:800;color:#f0c9a8}
+#trafficPage .odpt-bus-controls select{max-width:min(100%,310px)}
+</style>
 <script id="withlog-odpt-bus-script">
 (() => {
   const $ = id => document.getElementById(id);
@@ -17202,11 +17320,10 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
   };
   const stateText = state => ({unconfigured:'ODPT APIキーが未設定です。',auth_error:'ODPT認証に失敗しました。',forbidden:'ODPTの利用権限がありません。',error:'ODPTとの通信に失敗しました。'})[state] || '取得できませんでした。';
   const stopTicker = () => { if(countdownTimer) clearInterval(countdownTimer); countdownTimer=null; };
-  const nowJstMinutes = () => {
-    const parts = new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date());
-    const hours = Number(parts.find(p=>p.type==='hour')?.value || 0);
-    const minutes = Number(parts.find(p=>p.type==='minute')?.value || 0);
-    return hours*60+minutes;
+  const nowJstSeconds = () => {
+    const parts = new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date());
+    const number = part => Number(parts.find(p=>p.type===part)?.value || 0);
+    return number('hour')*3600+number('minute')*60+number('second');
   };
   const timeMinutes = text => {
     const match = /^(\d{1,2}):(\d{2})$/.exec(String(text||''));
@@ -17271,6 +17388,10 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       opt.value=key;select.append(opt);
     });
     controls.append(label,select);
+    const destinationLabel=make('label','', '行先・方面を選択');
+    const destinationSelect=make('select');
+    destinationSelect.setAttribute('aria-label','ODPT行先絞り込み');
+    controls.append(destinationLabel,destinationSelect);
     const note=make('p','odpt-bus-disclaimer');
     const next=make('div','odpt-bus-next');
     const schedule=make('div','');
@@ -17281,11 +17402,22 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
     routeContainer.append(routeButtons,routeResult);
     results.append(controls,note,next,schedule,routeContainer);
     function updateCountdown(rows){
-      const current=nowJstMinutes();
-      const upcoming=rows.filter(r=>timeMinutes(r.time)>=current).sort((a,b)=>timeMinutes(a.time)-timeMinutes(b.time))[0];
-      if (!upcoming){next.textContent='この運行日区分の本日分について、現在時刻以降の登録時刻はありません。';return;}
-      const remaining=timeMinutes(upcoming.time)-current;
-      next.textContent=`時刻上の次便候補 ${upcoming.time} ／ あと${remaining}分 ／ ${upcoming.destination || '行先未登録'}（運行日・運休は未確認）`;
+      if(!next.isConnected){stopTicker();return;}
+      const now=nowJstSeconds();
+      const upcoming=rows.filter(r=>timeMinutes(r.time)*60>now)
+        .sort((a,b)=>timeMinutes(a.time)-timeMinutes(b.time));
+      next.replaceChildren();
+      if(!upcoming.length){
+        next.textContent='選択した行先の本日の時刻候補は終了しています。別の運行日区分も確認してください。';
+        return;
+      }
+      const first=upcoming[0];
+      const remaining=Math.max(0,Math.ceil((timeMinutes(first.time)*60-now)/60));
+      next.append(make('strong','',`次の時刻候補 ${first.time} ／ あと${remaining}分`),
+        make('p','',`${first.destination || '行先未登録'} （運行日・運休は未確認）`));
+      const later=upcoming.slice(1,4);
+      if(later.length)next.append(make('p','odpt-bus-next-later',
+        'その次：'+later.map(r=>`${r.time} ${r.destination||''}`).join(' ｜ ')));
     }
     function draw(){
       stopTicker();clearRouteMap();schedule.replaceChildren();
@@ -17294,8 +17426,15 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
       note.textContent=selected.kind==='specific' ?
         `ODPTの事業者固有区分「${select.value}」です。平日・土休日と断定できないため、該当する運行日を公式時刻表で確認してください。` :
         '選択した運行日区分の予定時刻です。祝日・臨時ダイヤ・運休などの適用は確認できません。';
+      const previous=destinationSelect.value;
+      const possible=[...new Set(selected.rows.map(row=>row.destination || '行先未登録'))].sort();
+      destinationSelect.replaceChildren();
+      const all=document.createElement('option');all.value='';all.textContent='すべての行先';destinationSelect.append(all);
+      for(const text of possible){const opt=document.createElement('option');opt.value=text;opt.textContent=text;destinationSelect.append(opt);}
+      destinationSelect.value=possible.includes(previous)?previous:'';
+      const filtered=selected.rows.filter(row=>!destinationSelect.value || (row.destination||'行先未登録')===destinationSelect.value);
       const byDestination=new Map();
-      for(const row of selected.rows){const key=row.destination || '行先未登録';if(!byDestination.has(key))byDestination.set(key,[]);byDestination.get(key).push(row);}
+      for(const row of filtered){const key=row.destination || '行先未登録';if(!byDestination.has(key))byDestination.set(key,[]);byDestination.get(key).push(row);}
       for (const [destination,rows] of byDestination) {
         const section=make('section','odpt-bus-group');
         section.append(make('h4','',`${destination} ／ ${rows.length}便`));
@@ -17308,7 +17447,7 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
         section.append(grid);schedule.append(section);
       }
       routeButtons.replaceChildren();routeResult.replaceChildren();
-      const uniquePatterns=[...new Set(selected.rows.map(r=>r.route).filter(r=>/^odpt\.BusroutePattern:[A-Za-z0-9_.:-]+$/.test(r)))].slice(0,20);
+      const uniquePatterns=[...new Set(filtered.map(r=>r.route).filter(r=>/^odpt\.BusroutePattern:[A-Za-z0-9_.:-]+$/.test(r)))].slice(0,20);
       if(!uniquePatterns.length){
         routeResult.append(make('p','odpt-route-footnote','ODPTの系統IDが登録されていないため、停車順序を取得できません。'));
       }else{
@@ -17321,10 +17460,11 @@ html body #appView #withlogFeedTabBar > #tabMusicTrends::after{display:none!impo
           routeButtons.append(button);
         }
       }
-      updateCountdown(selected.rows);
-      countdownTimer=setInterval(()=>{if(document.contains(next)) updateCountdown(selected.rows);else stopTicker();},60000);
+      updateCountdown(filtered);
+      countdownTimer=setInterval(()=>{if(document.contains(next)) updateCountdown(filtered);else stopTicker();},15000);
     }
-    select.addEventListener('change',draw);
+    select.addEventListener('change',()=>{destinationSelect.value='';draw();});
+    destinationSelect.addEventListener('change',draw);
     draw();
   };
   // Search from the OSM map without treating an OSM marker as an ODPT pole ID.

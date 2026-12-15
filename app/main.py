@@ -4808,12 +4808,21 @@ def gtfs_selected_stop_timetable(latitude: float = Query(..., ge=-90, le=90),
                                   longitude: float = Query(..., ge=-180, le=180),
                                   source_id: str = Query(..., max_length=120),
                                   stop_id: str = Query(..., max_length=250),
-                                  day: Optional[date] = None):
+                                  day: Optional[date] = None,
+                                  route: str = Query('', max_length=160),
+                                  destination: str = Query('', max_length=160)):
+    """Date-specific departures for one verified GTFS pole.
+
+    Optional route/destination filters run on the COMPLETE stop timetable before
+    the response is capped, so filtering never silently loses a late service.
+    Times above 24:00 remain attached to their GTFS service date in JST.
+    """
     tz = _GTFSZoneInfo('Asia/Tokyo')
     requested = day or datetime.now(tz).date()
-    if abs((requested-datetime.now(tz).date()).days) > 30:
+    if abs((requested - datetime.now(tz).date()).days) > 30:
         raise HTTPException(status_code=400, detail='検索日は前後30日以内を指定してください')
-    source = next((s for s in _gtfs_matching_editions(latitude, longitude) if s['id'] == source_id), None)
+    source = next((s for s in _gtfs_matching_editions(latitude, longitude)
+                   if s['id'] == source_id), None)
     if source is None:
         raise HTTPException(status_code=404, detail='このエリアでは利用できないGTFS提供元です')
     try:
@@ -4822,7 +4831,8 @@ def gtfs_selected_stop_timetable(latitude: float = Query(..., ge=-90, le=90),
             feed = _gtfs_parse(path, source)
     except Exception as exc:
         print('[GTFS STOP TIMETABLE]', source_id, type(exc).__name__, flush=True)
-        return {'state': 'source_error', 'departures': [], 'note': 'GTFSの取得に失敗しました。提供元の接続状況を確認してください。'}
+        return {'state': 'source_error', 'departures': [],
+                'note': 'GTFSの取得に失敗しました。提供元の接続状況を確認してください。'}
     point = feed['stop_lookup'].get(stop_id)
     if not point or _gtfs_distance(latitude, longitude, point[1], point[2]) > 2000:
         raise HTTPException(status_code=404, detail='指定停留所が付近のGTFSに見つかりません')
@@ -4831,6 +4841,7 @@ def gtfs_selected_stop_timetable(latitude: float = Query(..., ge=-90, le=90),
     meta = {'source': source['name'], 'license': source['license'],
             'credit_url': source['credit_url'], 'stop_name': stop.get('stop_name'),
             'stop_id': stop_id, 'date': requested.isoformat(),
+            'timezone': 'Asia/Tokyo',
             'valid_from': feed['valid_from'], 'valid_until': feed['valid_until']}
     if not (feed['valid_from'] <= key <= feed['valid_until']):
         return {**meta, 'state': 'out_of_range', 'departures': [],
@@ -4840,42 +4851,57 @@ def gtfs_selected_stop_timetable(latitude: float = Query(..., ge=-90, le=90),
     if not records:
         return {**meta, 'state': 'no_stop_times', 'departures': [],
                 'note': '停留所は収録されていますが、発着時刻データが登録されていません。'}
-    departures = []
+    all_departures = []
+    midnight = datetime.combine(requested, datetime.min.time(), tzinfo=tz)
     for record in records:
         trip = feed['trips'].get(record.get('trip_id'), {})
-        if not _gtfs_active(feed, trip.get('service_id'), requested): continue
+        if not _gtfs_active(feed, trip.get('service_id'), requested):
+            continue
         stamp = record.get('departure_time') or record.get('arrival_time') or ''
         parts = stamp.split(':')
         try:
-            if len(parts) != 3: continue
+            if len(parts) != 3:
+                continue
             hh, mm, ss = map(int, parts)
-            if not (0 <= hh <= 47 and 0 <= mm < 60 and 0 <= ss < 60): continue
-        except (TypeError, ValueError): continue
-        route = feed['routes'].get(trip.get('route_id'), {})
-        agency = feed['agencies'].get(route.get('agency_id', ''), {})
-        departures.append({'time':f'{hh:02d}:{mm:02d}',
-                           'route':route.get('route_short_name') or route.get('route_long_name') or '系統未登録',
-                           'destination':trip.get('trip_headsign') or '行先未登録',
-                           'operator':agency.get('agency_name') or source['name'],
-                           'stop':stop.get('stop_name')})
-    departures.sort(key=lambda x: tuple(map(int,x['time'].split(':'))))
-    next_departure = None
-    upcoming_departures = []
+            if not (0 <= hh <= 47 and 0 <= mm < 60 and 0 <= ss < 60):
+                continue
+        except (ValueError, TypeError):
+            continue
+        route_row = feed['routes'].get(trip.get('route_id'), {})
+        agency = feed['agencies'].get(route_row.get('agency_id', ''), {})
+        scheduled_at = midnight + timedelta(hours=hh, minutes=mm, seconds=ss)
+        all_departures.append({
+            'time': f'{hh:02d}:{mm:02d}',
+            'departure_at': scheduled_at.isoformat(),
+            'route': route_row.get('route_short_name') or route_row.get('route_long_name') or '系統未登録',
+            'destination': trip.get('trip_headsign') or '行先未登録',
+            'operator': agency.get('agency_name') or source['name'],
+            'stop': stop.get('stop_name'),
+        })
+    all_departures.sort(key=lambda x: (x['departure_at'], x['route'], x['destination']))
+    route_options = sorted({str(x['route']) for x in all_departures})
+    destination_options = sorted({str(x['destination']) for x in all_departures})
+    route_filter = (route or '').strip()
+    destination_filter = (destination or '').strip()
+    filtered = [x for x in all_departures
+                if (not route_filter or x['route'] == route_filter)
+                and (not destination_filter or x['destination'] == destination_filter)]
     now = datetime.now(tz)
+    upcoming_departures = []
     if requested == now.date():
-        midnight = datetime.combine(requested, datetime.min.time(), tzinfo=tz)
-        for item in departures:
-            hh, mm = map(int, item['time'].split(':'))
-            departure_at = midnight + timedelta(hours=hh, minutes=mm)
-            if departure_at >= now:
-                upcoming_departures.append({**item, 'departure_at': departure_at.isoformat()})
-                if len(upcoming_departures) >= 3: break
-        next_departure = upcoming_departures[0] if upcoming_departures else None
-    return {**meta, 'state': 'ready' if departures else 'no_service',
-            'departures': departures[:180], 'total_departures': len(departures),
-            'next_departure': next_departure, 'upcoming_departures': upcoming_departures,
-            'note': 'GTFSの予定時刻です。遅延・運休などのリアルタイム情報は反映しません。' if departures
-                    else '停留所は見つかりましたが、指定日に運行する便は登録されていません。'}
+        upcoming_departures = [row for row in filtered
+                               if datetime.fromisoformat(row['departure_at']) >= now][:5]
+    visible_limit = 650
+    return {**meta, 'state': 'ready' if filtered else 'no_service',
+            'departures': filtered[:visible_limit],
+            'total_departures': len(filtered), 'all_departure_count': len(all_departures),
+            'truncated': len(filtered) > visible_limit,
+            'route_options': route_options, 'destination_options': destination_options,
+            'selected_route': route_filter, 'selected_destination': destination_filter,
+            'next_departure': upcoming_departures[0] if upcoming_departures else None,
+            'upcoming_departures': upcoming_departures,
+            'note': ('GTFSの予定時刻です。遅延・運休などのリアルタイム情報は反映しません。' if filtered
+                     else '停留所は見つかりましたが、指定日に運行する便は登録されていません。')}
 
 
 @app.get('/api/traffic/bus/timetable')
@@ -4940,19 +4966,21 @@ def get_gtfs_bus_timetable(latitude: float = Query(...,ge=-90,le=90),
     # truncating rows for the timetable UI. GTFS hours 24-47 belong to the
     # following calendar day relative to the selected service date.
     now_jst = datetime.now(tz)
-    next_departure = None
+    upcoming_departures = []
     if requested == now_jst.date():
         service_midnight = datetime.combine(requested, datetime.min.time(), tzinfo=tz)
         for item in departures:
             hour, minute = (int(n) for n in item['time'].split(':'))
             departure_at = service_midnight + timedelta(hours=hour, minutes=minute)
             if departure_at >= now_jst:
-                next_departure = {
+                upcoming_departures.append({
                     'time': item['time'], 'route': item['route'],
                     'destination': item['destination'], 'stop': item['stop'],
                     'departure_at': departure_at.isoformat(),
-                }
-                break
+                })
+                if len(upcoming_departures) >= 3:
+                    break
+    next_departure = upcoming_departures[0] if upcoming_departures else None
     note = ('時刻は公開GTFSに記録された予定時刻です。遅延・運休は反映されません。'
             if departures else ('公開GTFSの取得に失敗しました。公式時刻表をご確認ください。'
             if failures and not usable else '近隣の停留所に該当日のGTFS運行便がありません。公式時刻表をご確認ください。'))
